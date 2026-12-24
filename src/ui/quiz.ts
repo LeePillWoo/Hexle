@@ -55,8 +55,7 @@ export function mountQuiz(o: { onCorrect: (digits: number) => string; onWrong: (
       <div class="q"></div>
       <form><input type="number" aria-label="답" inputmode="numeric" autocomplete="off" enterkeyhint="done" /><button>확인</button></form>
       <div class="pad"></div>
-      <div class="qmsg" role="status"></div>
-      <button class="skip">다른 문제</button>
+      <div class="foot"><div class="qmsg" role="status"></div><button class="skip">다른 문제</button></div>
     </div>`;
   // 다음 목표와 선물: 넓은 화면은 오른쪽 위, 휴대폰은 문제 패널 아래에 한 줄로
   const aim = document.createElement('div');

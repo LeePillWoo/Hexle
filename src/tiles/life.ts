@@ -556,7 +556,7 @@ function villageScene(k: Kit) {
   const DOING: Record<string, string> = { door: '이웃집에 들르는 중', stand: '마당에서 쉬는 중', well: '물을 긷는 중', stall: '장을 보는 중', bench: '벤치에서 쉬는 중', stroll: '산책하는 중' };
   const plan = (f: Folk): SpotKind[] | 'home' | 'work' => {
     const h = (clock.hour - f.phase * 0.11 + 24) % 24;
-    if (h >= (f.role === 'adult' ? 20.5 : 19.3) || h < 6) return 'home';
+    if (h >= (f.role === 'adult' ? 20 : 19) || h < 6) return 'home';
     if (f.role === 'child') return ['stroll', 'stroll', 'well', 'stand', 'stall'];
     if (f.role === 'elder') return ['bench', 'bench', 'bench', 'stroll', 'well'];
     if (h < 7.6) return ['well', 'well', 'stroll', 'door'];
@@ -621,6 +621,7 @@ function villageScene(k: Kit) {
     }
     if (rainAt(f.x, f.z) && f.door) { f.rush = 1.8; return { ...f.door, doing: '집에서 비를 피하는 중', way: '비를 피해 뛰어가는 중' }; }
     const p = plan(f);
+    if (p === 'home') f.rush = 1.25;
     if (p === 'home') return f.door && { ...f.door, doing: '집에서 자는 중', way: '집으로 돌아가는 중' };
     if (p === 'work') {
       if (f.job === 'vend' && f.stall) return f.at === f.stall ? undefined : f.stall;
@@ -666,7 +667,7 @@ function villageScene(k: Kit) {
   k.rules.tick = (folk, t, dt) => {
     for (const d of damages.values()) d.workers = 0;
     for (const f of folk) {
-      if (f.duty?.fire && f.act === 'splash' && f.wait > 0) { const fire = fires.find(o => Math.hypot(o.x - f.x, o.z - f.z) < 0.6); if (fire && f.wait < 0.35 && f.at.act === 'splash') { douse(fire, 0.13); f.at = { ...f.at, act: undefined }; f.tool = null; sfx('splash', f.x, f.y, f.z); } }
+      if (f.duty?.fire && f.act === 'splash' && f.wait > 0) { const fire = fires.find(o => Math.hypot(o.x - f.x, o.z - f.z) < 0.6); if (fire && f.wait < 0.35 && f.at.act === 'splash') { douse(fire, 0.09); f.at = { ...f.at, act: undefined }; f.tool = null; sfx('splash', f.x, f.y, f.z); } }
       if (f.duty?.fix && f.wait > 0 && (f.act === 'work' || f.act === 'kneel')) f.duty.fix.workers++;
       // 지붕에 오르기: 문 앞에 닿으면 용마루로 올라가 손을 흔든다
       if (flood && f.roof && f.perch === undefined && !f.path.length && f.wait > 0 && f.at.doing === '지붕으로 피하는 중') {
@@ -675,7 +676,7 @@ function villageScene(k: Kit) {
     }
     if (t < nextCall) return;
     nextCall = t + 0.7;
-    for (const f of folk) if (!f.inside && !f.duty && f.wait > 1 && f.perch === undefined && f.rush === 1 && plan(f) === 'home') f.wait = 0.3 + rnd() * 0.7;   // 어두워지면 하던 일을 접고 집으로
+    for (const f of folk) if (!f.inside && !f.duty && f.perch === undefined && f.rush === 1 && plan(f) === 'home' && !(f.wait <= 0 && f.at.kind === 'door' && f.at.doing)) { if (f.wait > 1) f.wait = 0.3 + rnd() * 0.7; else if (f.wait <= 0) drop(f); }   // 어두워지면 하던 일을 접고 집으로
     const hands = folk.filter(f => (f.role === 'adult' || f.role === 'vendor') && !f.duty && f.rush < 2 && f.perch === undefined && f.act !== 'cower' && !flood);
     const call = (x: number, z: number, max: number, have: number, give: (f: Folk) => void) => {
       for (const f of hands.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).splice(0, Math.min(2, max - have))) { drop(f); give(f); }

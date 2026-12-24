@@ -25,7 +25,8 @@
     .inv .mtab i { font-style: normal; font-size: 11px; color: #8a6a42; font-weight: 400; }
     .inv .mtab.on { background: #fff6dc; border-color: #a8865a; outline: 2px solid #e8a33a; }
     .inv .fold { font-size: 12px; padding: 1px 8px; }
-    .inv .cancel { display: none; padding: 1px 10px; }
+    .inv .cancel { display: none; padding: 1px 10px; white-space: nowrap; }
+    .inv .mtab { white-space: nowrap; }
     .inv.collapsed .add, .inv.collapsed .tabs, .inv.collapsed .cards { display: none; }
     .inv .row { display: flex; gap: 6px; margin: 2px 0 8px; }
     .inv .synth { flex: 1; font-weight: 700; }
@@ -42,14 +43,14 @@
     #quiz .q { font-size: 28px; font-weight: 800; margin: 4px 0 8px; white-space: nowrap; }
     #quiz form { display: flex; gap: 6px; }
     #quiz input { width: 0; flex: 1; font-size: 20px; padding: 4px 8px; border: 1px solid #a8865a; border-radius: 6px; background: #fffaf0; }
-    #quiz .qmsg { min-height: 18px; margin-top: 6px; font-size: 13px; font-weight: 600; }
+    #quiz .foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    #quiz .qmsg { flex: 1; min-height: 18px; font-size: 13px; font-weight: 600; }
     #quiz .pad { display: none; }
     #quiz.touch .pad { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 6px; }
     #quiz .pad button { padding: 0; height: 40px; font-size: 17px; font-weight: 700; }
     #quiz .pad button:last-child { font-size: 13px; }
     #quiz.touch form button { display: none; }
-    #quiz .skip { font-size: 12px; padding: 2px 8px; position: absolute; right: 12px; bottom: 10px; }
-    #quiz .qmsg { padding-right: 76px; }
+    #quiz .skip { font-size: 12px; padding: 2px 8px; white-space: nowrap; }
     /* 다음 목표 */
     #aim.panel { top: 10px; right: 10px; width: 220px; padding: 8px; }
     #aim .goal { display: grid; width: 100%; padding: 6px 8px; gap: 2px; text-align: left; background: #fbf3dc; }
@@ -107,6 +108,7 @@
     .atlas .found em { color: #2f7a2f; font-weight: 700; }
     .card.power { background: #ece6f7; }
     @media (max-height: 800px) and (min-width: 761px) { .cards { height: calc(72px * 3 + 6px * 2); } }
+    @media (max-height: 610px) and (min-width: 761px) { .cards { height: calc(72px * 2 + 6px); } }
     /* 상단 바와 목표 칸이 겹치는 폭에서는 단추 이름을 줄인다 */
     @media (min-width: 761px) and (max-width: 1330px) { #bar .label { display: none; } }
     /* 좁은 화면: 바는 아이콘만, 인벤토리는 아래쪽 한 장(타일↔아이템 전환), 카드 2줄 */
@@ -116,6 +118,7 @@
       #bar button { padding: 6px 7px; font-size: 16px; }
       body.holding #quiz, body.holding .inv .tabs, body.holding .inv .cards, body.holding .inv .row { display: none; }
       body.holding .inv .cancel { display: block; }
+      body.holding .inv .mtab i { display: none; }
       #bar .label { display: none; }
       #bar .sep { display: none; }
       .inv { left: 8px; right: 8px; bottom: 8px; width: auto; padding: 8px 10px; }

@@ -316,7 +316,7 @@ const timer = new THREE.Timer(), calm = matchMedia('(prefers-reduced-motion: red
 let wasUnder = false, visiting = false;
 renderer.setAnimationLoop(t => {
   timer.update(t);
-  const dt = timer.getDelta(), now = timer.getElapsed();
+  const dt = Math.max(0, timer.getDelta()), now = timer.getElapsed();
   pace(dt);
   water.update(dt);
   overlay.update(dt);

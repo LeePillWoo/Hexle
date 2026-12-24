@@ -19,7 +19,9 @@ export const POWER_START: Record<PowerKind, number> = { bolt: 3, flood: 1, rain:
 export const REACH: Record<PowerKind, number> = { bolt: 0.35, flood: 4.6, rain: 2.6, sun: 1.8 };
 
 // 집: 마을 장식이 등록한다. obj 는 그을음 색을 입힐 메시
-export type Ruin = { x: number; z: number; s: number; obj?: THREE.Object3D };
+export type Ruin = { x: number; z: number; s: number; tall?: boolean; obj?: THREE.Object3D };
+// 용마루 높이: 불과 번개는 지붕 위에서 보여야 한다
+const ridge = (h: Ruin) => (0.78 + (h.tall ? 0.14 : 0)) * h.s;
 let homes: Ruin[] = [];
 const hk = (h: { x: number; z: number }) => `${h.x.toFixed(2)},${h.z.toFixed(2)}`;
 export type Fire = { x: number; z: number; y: number; heat: number; age: number; size: number; home?: string; em: Emitter };
@@ -44,7 +46,7 @@ export function homeOnRay(ray: THREE.Ray) {
 }
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-const TINT = { burn: new THREE.Color(0x3a322e), mud: new THREE.Color(0xb8966a) }, WHITE = new THREE.Color(0xffffff), tmpC = new THREE.Color();
+const TINT = { burn: new THREE.Color(0x5a4c44), mud: new THREE.Color(0xb8966a) }, WHITE = new THREE.Color(0xffffff), tmpC = new THREE.Color();
 function tint(h: Ruin | undefined, d?: Damage) {
   const at = h?.obj?.userData.inst as { inst: THREE.InstancedMesh; i: number } | undefined;
   if (!at) return;
@@ -67,6 +69,7 @@ function hurt(h: Ruin, kind: Damage['kind'], amount: number) {
 // ── 번개 ──
 const boltMat = new THREE.MeshBasicMaterial({ color: 0xf4f0ff, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
 const boltMesh = new THREE.Mesh(new THREE.BufferGeometry(), boltMat);
+let boltLeft = 0;
 boltMesh.visible = false; boltMesh.frustumCulled = false; boltMesh.renderOrder = 20;
 group.add(boltMesh);
 // 꺾인 줄기 하나와 잔가지 셋을 십자로 겹친 띠로
@@ -85,24 +88,36 @@ function drawBolt(x: number, y: number, z: number) {
   for (const s of [3, 6, 8]) { const br = [main[s].clone()], dx = Math.random() - 0.5, dz = Math.random() - 0.5; for (let i = 0; i < 4; i++) br.push(br[i].clone().add(new THREE.Vector3(dx * 0.6 + (Math.random() - 0.5) * 0.3, -0.35, dz * 0.6 + (Math.random() - 0.5) * 0.3))); strip(br, 0.022); }
   boltMesh.geometry.dispose();
   boltMesh.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-  boltMesh.visible = true;
+  boltMesh.visible = true; boltLeft = 0.85;
 }
 // 그을린 자국: 맞은 땅에 남았다가 옅어진다
 const scorchGeo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
 const scorches: { m: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; age: number }[] = [];
 
 // ── 불: 불꽃·연기·불빛 스프라이트. 자리 수를 정해 두고 돌려 쓴다 ──
+const flameTex = (() => {   // 끝이 휘어 올라가는 불꽃: 바깥은 주황, 속은 노랑
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const c = cv.getContext('2d')!;
+  for (const [k, col] of [[1, '#f4571a'], [0.72, '#ff9a24'], [0.42, '#ffe27a']] as [number, string][]) {
+    c.save(); c.translate(32, 60); c.scale(k, k); c.fillStyle = col; c.beginPath();
+    c.moveTo(0, 0); c.bezierCurveTo(-24, 0, -25, -20, -13, -33); c.bezierCurveTo(-7, -40, -7, -48, 3, -57); c.bezierCurveTo(4, -44, 20, -34, 20, -17); c.bezierCurveTo(20, -5, 12, 0, 0, 0);
+    c.fill(); c.restore();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
 const MAX_FIRE = 6, PER = 14;
 const flames = Array.from({ length: MAX_FIRE * PER }, (_, i) => {
   const kind = i % PER < 8 ? 'flame' : i % PER < 13 ? 'smoke' : 'glow';
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, blending: kind === 'smoke' ? THREE.NormalBlending : THREE.AdditiveBlending, color: kind === 'smoke' ? 0x35302c : 0xff8a2a }));
-  s.visible = false; s.userData = { kind, ph: Math.random(), ox: (Math.random() - 0.5), oz: (Math.random() - 0.5) };
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: kind === 'flame' ? flameTex : smokeTex, transparent: true, depthWrite: false, blending: kind === 'glow' ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: kind === 'smoke', color: kind === 'smoke' ? 0x4a4440 : kind === 'flame' ? 0xffffff : 0xff8a2a }));
+  if (kind === 'flame') s.center.set(0.5, 0.1);
+  s.visible = false; s.renderOrder = kind === 'smoke' ? 6 : 7; s.userData = { kind, ph: Math.random(), ox: (Math.random() - 0.5), oz: (Math.random() - 0.5) };
   group.add(s);
   return s;
 });
 export function ignite(x: number, z: number, home?: Ruin) {
   if (fires.length >= MAX_FIRE) fires[0].heat = 0;
-  const y = heightFast(x, z) + (home ? 0.52 * home.s : 0), em: Emitter = { x, y, z, kind: 'fire' };
+  const y = heightFast(x, z) + (home ? ridge(home) - 0.12 : 0), em: Emitter = { x, y, z, kind: 'fire' };
   fires.push({ x, z, y, heat: 0.35, age: 0, size: home ? 1 : 0.55, home: home && hk(home), em });
   emitters.push(em);
 }
@@ -150,7 +165,7 @@ const floodMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2, 72, 72).rotateX(-
       col = mix(col, vec3(0.32, 0.27, 0.18), 0.16);                     // 흙이 섞인 물
       float p = dot(vW.xz - fc.xz, fd.xy) / fc.w;
       float foam = smoothstep(0.045, 0.012, depth) + exp(-(p - fd.z + 0.12) * (p - fd.z + 0.12) * 64.0) * (0.45 + n * 0.8);
-      foam += smoothstep(0.86, 0.97, n) * 0.4;
+      foam += (1.0 - smoothstep(0.0, 0.035, abs(n - 0.68))) * 0.13;   // 가는 물결 줄
       col = mix(col, vec3(0.93, 0.96, 0.95), clamp(foam, 0.0, 0.9)) * day;
       float fr = pow(1.0 - abs(normalize(cameraPosition - vW).y), 3.0);
       col = mix(col, vec3(0.62, 0.76, 0.84) * day, fr * 0.5);
@@ -215,7 +230,7 @@ export function cast(kind: PowerKind, x: number, z: number, camera: THREE.Camera
   if (kind === 'bolt') {
     const h = homes.map(o => ({ o, d: Math.hypot(o.x - x, o.z - z) })).sort((a, b) => a.d - b.d)[0], home = h && h.d < REACH.bolt ? h.o : undefined;
     if (home) { x = home.x; z = home.z; }
-    const wet = !home && s.water > s.h, y = home ? heightFast(x, z) + 0.75 * home.s : Math.max(s.h, s.water);
+    const wet = !home && s.water > s.h, y = home ? heightFast(x, z) + ridge(home) : Math.max(s.h, s.water);
     drawBolt(x, y, z);
     fx.flash = 1; fx.shake = 1; cloud.x = x; cloud.z = z; cloud.until = now + 2.5;
     events.push({ kind: 'thunder', x, z });
@@ -265,7 +280,7 @@ export function updatePowers(dt0: number, camera: THREE.Camera) {
   for (let i = shocks.length - 1; i >= 0; i--) if ((shocks[i].age += dt) > 7) shocks.splice(i, 1);
   // 번개: 번쩍은 한 번만 하고 바로 잦아든다 (깜빡이지 않게)
   fx.flash = Math.max(0, fx.flash - dt * 2.4); fx.shake = Math.max(0, fx.shake - dt * 2.2);
-  if (boltMesh.visible) { boltMat.opacity = Math.min(1, fx.flash * 2.4); if (fx.flash <= 0) boltMesh.visible = false; }
+  if (boltMesh.visible) { boltMat.opacity = Math.min(1, (boltLeft -= dt) * 2.5); if (boltLeft <= 0) boltMesh.visible = false; }
   for (let i = scorches.length - 1; i >= 0; i--) { const s = scorches[i]; s.m.material.opacity = 0.6 * (1 - (s.age += dt) / 45); if (s.age > 45) { group.remove(s.m); s.m.material.dispose(); scorches.splice(i, 1); } }
 
   // 불: 커지다가, 아무도 안 끄면 40초 뒤 스스로 잦아든다. 비와 홍수는 바로 끈다
@@ -287,11 +302,12 @@ export function updatePowers(dt0: number, camera: THREE.Camera) {
     if (u.kind === 'glow') { s.position.set(f.x, f.y + 0.05, f.z); s.scale.setScalar(1.3 * f.size * h * (0.92 + Math.sin(now * 17) * 0.08)); s.material.opacity = 0.28 + clock.night * 0.25; return; }
     const k = (now * (u.kind === 'flame' ? 1.15 : 0.32) + u.ph) % 1;
     if (u.kind === 'flame') {
-      s.position.set(f.x + u.ox * w * (1 - k * 0.6), f.y + (k * 0.62 - 0.05) * h * f.size, f.z + u.oz * w * (1 - k * 0.6));
-      s.scale.setScalar((0.36 - k * 0.22) * f.size * (0.5 + h * 0.7)); s.material.opacity = (1 - k) * 0.95; s.material.color.setHSL(0.11 - k * 0.09, 1, 0.55);
+      const tall = Math.sin(k * Math.PI) * (0.5 + h * 0.7) * f.size * (0.8 + u.ph * 0.4), side = i % 2 ? 1 : -1;   // 제자리에서 솟았다 꺼지며 살짝 떠오른다
+      s.position.set(f.x + u.ox * w * 1.3, f.y + k * 0.16 * h * f.size, f.z + u.oz * w * 1.3);
+      s.scale.set(side * 0.3 * (0.55 + tall * 0.6), 0.5 * tall, 1); s.material.opacity = Math.min(1, (1 - k) * 4);
     } else {
       s.position.set(f.x + u.ox * w + k * 0.35, f.y + 0.3 + k * 1.7, f.z + u.oz * w - k * 0.15);
-      s.scale.setScalar((0.2 + k * 0.75) * f.size); s.material.opacity = Math.sin(k * Math.PI) * 0.5 * h;
+      s.scale.setScalar((0.3 + k * 0.9) * f.size); s.material.opacity = Math.sin(k * Math.PI) * (0.3 + 0.3 * h);
     }
   });
 

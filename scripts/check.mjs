@@ -1,5 +1,6 @@
 // 헤드리스 크롬 자동 점검: 모든 타일·아이템을 놓고 배치 규칙·잠수·저장 복원·지우기·초기화·모바일 레이아웃을 검사한 뒤 스크린샷을 남긴다.
 // 사용: npm run dev 를 띄운 채로  node scripts/check.mjs <출력 폴더>
+// GPU=d3d11 (윈도우) 을 주면 진짜 그래픽으로 훨씬 빨리 돈다. 없으면 소프트웨어로 그린다.
 // 콘솔 오류(셰이더 컴파일 등)가 있으면 마지막 줄에 찍힌다. 개발 서버의 window.hexle 핸들을 쓴다.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { join } from 'node:path';
 const OUT = process.argv[2] ?? join(tmpdir(), 'hexle-check');
 mkdirSync(OUT, { recursive: true });
 const CHROME = process.env.CHROME ?? ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find(existsSync);
-const chrome = spawn(CHROME, ['--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1400,900',
+const chrome = spawn(CHROME, ['--headless=new', ...(process.env.GPU ? ['--ignore-gpu-blocklist', `--use-angle=${process.env.GPU}`] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--window-size=1400,900',
   '--remote-debugging-port=9338', `--user-data-dir=${join(OUT, 'chrome')}`, 'http://localhost:5173/']);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let target;
@@ -33,9 +34,11 @@ const tap = async (x, y) => { await mouse('mouseMoved', x, y); await wait(80); a
 const screenOf = (x, y, z) => js(`(() => { const c = hexle.cam.camera, v = new c.position.constructor(${x}, ${y}, ${z}).project(c); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; })()`);
 const summary = () => js(`JSON.stringify([hexle.state.cells.length, hexle.state.items.length, Object.values(hexle.invs).flat().map(i => Object.values(i.counts()).reduce((a, b) => a + b, 0))])`);
 
-await wait(6000);
+// 느린 컴퓨터에서도 게임이 다 열린 뒤에 시작한다
+const ready = async () => { await wait(1000); for (let i = 0; i < 240 && !(await js(`typeof hexle !== 'undefined'`)); i++) await wait(500); await wait(3000); };
+await ready();
 await js(`localStorage.removeItem('hexle.save.v1'); 0`);
-await send('Page.reload'); await wait(6000);
+await send('Page.reload'); await ready();
 const cells = {
   forest: [[0, -2], [1, -2], [-1, -1]], mountain: [[-2, 0], [-3, 1]], farm: [[0, 1], [1, 1]], house: [[2, -1], [3, -1], [3, -2]],
   volcano: [[-2, -1], [-3, 0]], castle: [[2, 0], [2, 1], [1, 2]], orchard: [[-1, 1], [-2, 2]], snow: [[1, -3], [2, -3]], beach: [[3, 0]],
@@ -102,7 +105,7 @@ console.log('sound far:', await js(`JSON.stringify(hexle.sound.debug())`));
 
 // 저장·복원: 새로고침 후 칸·아이템·카드 수가 같아야 한다
 const before = await summary();
-await send('Page.reload'); for (let i = 0; i < 40 && !(await js(`typeof hexle !== 'undefined'`)); i++) await wait(500); await wait(1500);
+await send('Page.reload'); await ready();
 const after = await summary();
 console.log('persist:', before === after ? 'ok ' + after : 'MISMATCH ' + before + ' vs ' + after);
 
