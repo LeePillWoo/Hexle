@@ -9,7 +9,7 @@ export type Save = {
   cells: Cell[];
   items: { kind: ItemKind; x: number; z: number }[];
   inv: Record<string, Record<string, number>>;   // 인벤토리 id → 종류별 개수
-  progress?: ProgressSave;                       // 도감·별·선물 (예전 저장본엔 없다)
+  progress?: ProgressSave;                       // 도감·선물 (예전 저장본엔 없다)
 };
 
 export function loadSave(): Save | null {
