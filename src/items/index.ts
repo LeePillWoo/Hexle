@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { HALF, surfaceAt } from '../world/terrain';
 import { ITEM_INFO, type ItemKind } from './kinds';
 import { buildModel, makeSchool } from './models';
+import type { Rig } from './rigs';
+import { ss } from '../core/noise';
 import { shocks, waterAt } from '../world/powers';
 
 export type Item = { kind: ItemKind; x: number; z: number; obj: THREE.Object3D; r: number; phase: number; gift?: boolean };   // gift: 새 호수가 데려온 물고기
@@ -40,10 +42,16 @@ export function createItem(kind: ItemKind, x: number, z: number): Item {
   return it;
 }
 
+// 땅 동물은 멀리서 알아보게 크게 만든 장난감 크기다. 마을을 들여다볼 만큼 다가가면 주민과 집에 견준 제 크기로 줄어든다
+const TRUE_SIZE: Partial<Record<ItemKind, number>> = {
+  sheep: 0.5, cat: 0.4, cow: 0.62, chicken: 0.42, dog: 0.5, rabbit: 0.38, fox: 0.48, horse: 0.62, pig: 0.5, deer: 0.58, bear: 0.62, penguin: 0.45, camel: 0.62, polarBear: 0.64, goat: 0.5, llama: 0.58, lizard: 0.45,
+};
 // ponytail: 매 프레임 아이템마다 높이 조회, 수백 마리면 경로 높이를 미리 구워 둘 것
-export function updateItem(it: Item, t: number) {
+export function updateItem(it: Item, t: number, dist = Infinity) {
   const info = ITEM_INFO[it.kind], o = it.obj;
-  const a = it.r > 0 ? t * info.speed / Math.max(it.r, 0.2) * 0.3 + it.phase : it.phase;
+  // 풀 뜯는 동물은 걷다 멈추기를 되풀이한다: go 가 0 에 가까우면 고개를 숙인다
+  const rig = o.userData.rig as Rig | undefined, w = 0.35, walk = rig?.grazes ? Math.sin(t * w + it.phase * 3) / w * 0.97 : 0, go = rig?.grazes ? Math.min(1, 1 + 0.97 * Math.cos(t * w + it.phase * 3)) : 1;
+  const a = it.r > 0 ? (t + walk) * info.speed / Math.max(it.r, 0.2) * 0.3 + it.phase : it.phase;
   const x = it.x + Math.cos(a) * it.r, z = it.z + Math.sin(a) * it.r, s = surfaceAt(x, z), depth = s.water - s.h;
   let y = info.y === 'surface' ? s.water + info.off
     : info.y === 'floor' ? (s.ice ? Math.max(s.h, s.water) : s.h) + info.off
@@ -52,15 +60,19 @@ export function updateItem(it: Item, t: number) {
   if (info.bob) y += Math.sin(t * info.bob[0] + it.phase) * info.bob[1];
   if (info.hop) y += Math.abs(Math.sin(t * 5 + it.phase)) * 0.04;
   o.rotation.z = 0;
+  let air = 0;
   if (info.jump) {   // 돌고래: 주기적으로 수면 위로 뛰어오른다
     const j = Math.sin(t * 0.9 + it.phase);
-    if (j > 0.3) { y += (j - 0.3) * 0.9; o.rotation.z = Math.cos(t * 0.9 + it.phase) * 0.9; }
+    if (j > 0.3) { air = Math.min(1, (j - 0.3) * 2.2); y += (j - 0.3) * 0.9; o.rotation.z = Math.cos(t * 0.9 + it.phase) * 0.9; }
   }
   // 홍수: 땅 위 동물은 물에 둥둥 뜬다. 번개: 놀라서 껑충껑충
   const wave = waterAt(x, z);
   if (wave > y + 0.05 && info.y !== 'air' && info.medium !== 'seafloor' && info.medium !== 'midwater') { y = wave - 0.06 + Math.sin(t * 2 + it.phase) * 0.015; o.rotation.z = Math.sin(t * 1.6 + it.phase) * 0.12; }
   else if (info.medium === 'land') for (const s of shocks) if (s.kind === 'bolt' && s.age < 2.5 && Math.hypot(s.x - x, s.z - z) < s.r) y += Math.abs(Math.sin(t * 9 + it.phase)) * 0.1 * (1 - s.age / 2.5);
   o.position.set(x, y, z);
+  const size = TRUE_SIZE[it.kind];
+  if (size) o.scale.setScalar(size + (1 - size) * ss(4, 12, dist));
+  if (rig && dist < 30) { const still = it.r > 0 ? go : 0; rig.pose({ t, phase: it.phase, go: still, step: a * it.r / (rig.stride * (size ? o.scale.x : 1)) * Math.PI * 2, eat: rig.grazes ? 1 - ss(0.12, 0.45, still) : 0, air }); }
   if (it.r > 0) o.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)) + (info.side ? Math.PI / 2 : 0);   // 진행 방향(원의 접선)
   if (info.pulse) { const p = 1 + Math.sin(t * 2 + it.phase) * 0.12; o.scale.set(p, 2 - p, p); }
   if (info.sway) { o.rotation.z = Math.sin(t * 0.8 + it.phase) * 0.07; o.rotation.x = Math.cos(t * 0.6 + it.phase) * 0.05; }

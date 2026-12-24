@@ -9,9 +9,12 @@ import { rng, seedOf, ss } from '../core/noise';
 import { heightFast, roadDist, surfaceAt, volcanoSize } from '../world/terrain';
 import { buildModel, makeSchool } from '../items/models';
 import type { ItemKind } from '../items/kinds';
+import type { Rig } from '../items/rigs';
 import { clock, isNight } from '../world/clock';
-import { damages, douse, fires, flood, floodPhase, rainAt, shocks, waterAt, type Damage, type Shock } from '../world/powers';
-import { bubbleTex, glowMat, inHex, merge, paint, puffs, slope, smokeTex, vc, vcFlat, type Ctx } from './models';
+import { damageOf, damages, douse, fires, flood, floodPhase, rainAt, shocks, waterAt, type Damage, type Shock } from '../world/powers';
+import { bubbleTex, glowMat, inHex, merge, paint, puffs, slope, smokeTex, vc, vcFlat, weld, type Ctx } from './models';
+import { BODY, JOINT } from './people';
+import { TALL } from './house';
 import { isSeaKind, type Kind } from './kinds';
 
 // 카메라가 바라보는 곳·거리·물속 여부 (main 이 매 프레임 채운다)
@@ -32,7 +35,7 @@ const count = (pc: number) => Math.max(1, Math.round(pc * LOD.share));
 
 // ── 장소 기록 (decorateAll 이 채우고 비운다) ──
 type P = { x: number; z: number };
-export type Home = { x: number; z: number; face: number; s: number; tall: boolean; obj?: THREE.Object3D };
+export type Home = { x: number; z: number; face: number; s: number; tall: boolean; look?: number; obj?: THREE.Object3D };
 export type SpotKind = 'door' | 'stand' | 'well' | 'stall' | 'bench' | 'stroll' | 'job' | 'vend';
 export type Town = { well?: Hex; homes: Home[]; spots: Spot[]; stalls: { x: number; z: number; face: number }[] };
 // 장식이 남기는 자리 메모: 묶음 첫 칸 key → 그 장소 생활에 필요한 자리
@@ -70,23 +73,8 @@ export function nightWindows(ctx: Ctx, homes: Home[]) {
   };
   make(homes, windowsGlow); make(homes.filter(h => h.tall), upperGlow);
 }
-export const TALL = 0.14;   // 2층 집이 단층보다 높은 만큼
-// 사람 부위: 몸통·머리·머리카락·모자류·앞치마·등짐은 사람 기준 자리에, 팔다리·손에 든 것은 축(어깨·엉덩이·손)이 원점. 앞이 +z
-const BODY = {
-  torso: box(0.046, 0.052, 0.03, 0, 0.076, 0),
-  head: paint(new THREE.IcosahedronGeometry(0.022, 1).translate(0, 0.122, 0), W),
-  hair: paint(new THREE.SphereGeometry(0.024, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.126, -0.003), W),
-  straw: merge(paint(new THREE.CylinderGeometry(0.036, 0.036, 0.004, 12).translate(0, 0.139, 0), W), paint(new THREE.CylinderGeometry(0.017, 0.02, 0.02, 12).translate(0, 0.15, 0), W)),
-  helmet: merge(paint(new THREE.SphereGeometry(0.027, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.125, 0), W), paint(new THREE.CylinderGeometry(0.03, 0.03, 0.004, 12).translate(0, 0.126, 0), W)),
-  beanie: merge(paint(new THREE.SphereGeometry(0.026, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.15, 1).translate(0, 0.124, 0), W), paint(new THREE.IcosahedronGeometry(0.009, 0).translate(0, 0.157, 0), W)),
-  apron: box(0.04, 0.046, 0.004, 0, 0.066, 0.017),
-  pack: merge(box(0.038, 0.045, 0.02, 0, 0.08, -0.025, 0xa0522d), box(0.04, 0.012, 0.022, 0, 0.106, -0.025, 0x6b3a1a)),
-  tank: merge(cyl(0.011, 0.011, 0.05, -0.012, 0.082, -0.026, 0xf0c020), cyl(0.011, 0.011, 0.05, 0.012, 0.082, -0.026, 0xf0c020)),
-  leg: box(0.018, 0.05, 0.02, 0, -0.025, 0),
-  arm: box(0.012, 0.046, 0.014, 0, -0.023, 0),
-};
 const TOOL = {
-  bucket: merge(cyl(0.013, 0.011, 0.02, 0, -0.01, 0, 0x8a8f96), cyl(0.011, 0.011, 0.002, 0, -0.002, 0, 0x3f7fb0)),
+  bucket: merge(cyl(0.0165, 0.0125, 0.024, 0, -0.03, 0, 0xa8764a, 7), cyl(0.0172, 0.0172, 0.004, 0, -0.0215, 0, 0x6a6f78, 7), cyl(0.0145, 0.0145, 0.002, 0, -0.0185, 0, 0x4a9ad0, 7), ...[-1, 1].map(s => box(0.002, 0.019, 0.002, 0, 0, 0, 0x6a6f78).rotateX(s * 0.75).translate(0, -0.0095, s * 0.0075))),
   basket: merge(cyl(0.016, 0.012, 0.014, 0, -0.008, 0, 0xb08a4a), ball(0.007, -0.006, 0.001, 0, 0xc0392b), ball(0.007, 0.006, 0.001, 0, 0xe0a020)),
   cane: cyl(0.003, 0.003, 0.07, 0, -0.035, 0, 0x6b4a2b, 5),
   axe: merge(cyl(0.003, 0.003, 0.08, 0, -0.035, 0, 0x8a6038, 5), box(0.004, 0.022, 0.02, 0, -0.07, 0.01, 0x9aa0a8)),
@@ -103,7 +91,7 @@ const TOOL = {
   lamp: merge(cyl(0.006, 0.006, 0.02, 0, -0.012, 0.006, 0x3a3a3a, 6), ball(0.006, 0, -0.012, 0.018, 0xffe08a)),
 };
 export type Tool = keyof typeof TOOL;
-const SKIN = [0xf1c9a5, 0xd9a47a, 0xa8714a, 0xf6d7bd, 0xe0b48c];
+const SKIN = [0xe8b088, 0xd09468, 0xa06a44, 0xeebb98, 0xd8a47a];
 const SHIRT = [0xc0563f, 0x3f6fa0, 0x6a9a4a, 0xd9a83a, 0x8a4f9e, 0xe8e2d4, 0x2f8a8a, 0xd97a8a];
 const PANTS = [0x4a4038, 0x3a4a6a, 0x5a4a3a, 0x2f3a2f, 0x6a5a4a];
 const HAIR = [0x3a2a1e, 0x6b4a2b, 0xc89a4a, 0x1e1a18, 0xa0522d];
@@ -127,6 +115,7 @@ const LOOK: Record<string, Look> = {
 // 집 소품 (집 기준 좌표: 문이 +z, 지붕 크기 1 기준)
 const flowerBox = merge(...[-0.14, 0.14].flatMap(x => [box(0.1, 0.025, 0.03, x, 0.148, 0.215, 0x8a6038),   // 앞 창 둘 아래
   ...[0xe05a7a, 0xf0c040, 0xd04040].map((c, i) => ball(0.013, x - 0.03 + i * 0.03, 0.168, 0.215, c))]));
+const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
 const mailbox = merge(box(0.01, 0.09, 0.01, 0.21, 0.045, 0.3, 0x6b4a2b), box(0.03, 0.026, 0.045, 0.21, 0.1, 0.3, 0xb03a2e));
 const woodpile = merge(...[[-0.03, 0.012], [0, 0.012], [0.03, 0.012], [-0.015, 0.035], [0.015, 0.035], [0, 0.058]].map(([x, y]) =>
   paint(new THREE.CylinderGeometry(0.013, 0.013, 0.13, 6).rotateX(Math.PI / 2).translate(0.32 + x, y, -0.05), 0x8a5a33)));
@@ -173,6 +162,7 @@ type Folk = {
   role: 'adult' | 'child' | 'elder' | 'vendor'; x: number; y: number; z: number; ry: number; size: number; speed: number; step: number;
   at: Spot; path: P[]; wait: number; act: Act; inside: boolean; talk: boolean; chat: number; tool: Tool | null;
   hat: 0 | 1 | 2 | 3; back: 0 | 1 | 2; apron: boolean; leader?: Folk; pool: Spot[]; loop?: boolean; legs: number; armL: number; armR: number; phase: number;
+  kneeL: number; kneeR: number; elL: number; elR: number; lean: number; dress: boolean; bob: boolean;   // 무릎·팔꿈치 굽힘, 윗몸 숙임, 옷과 머리 모양
   name: string; doing: string; seen: number; rush: number;   // doing: 지금 하는 일(누르면 알려 준다), seen: 마지막으로 반응한 사건, rush: 뛰는 배수
   door?: Spot; roof?: P & { y: number }; job?: 'field' | 'water' | 'craft' | 'vend'; stall?: Spot; duty?: { fire?: P; fix?: Damage; got?: boolean }; perch?: number;   // perch: 지붕 위 높이
 };
@@ -217,17 +207,38 @@ function kitFor(site: Site, g: THREE.Group) {
       return out;
     },
     person(init: FolkInit) { folk.push(init); return folk.length - 1; },
-    animal(kind: ItemKind, s = VILLAGE_ANIMAL) { const o = buildModel(kind); o.scale.setScalar(s); g.add(o); return o; },
+    // 따로 움직임을 정하지 않은 동물도 자리가 옮겨진 만큼 걷거나 헤엄친다
+    animal(kind: ItemKind, s = VILLAGE_ANIMAL) {
+      const o = buildModel(kind), rig = o.userData.rig as Rig | undefined; o.scale.setScalar(s); g.add(o);
+      if (rig) {
+        const ph = updates.length * 1.7; let lx = NaN, lz = 0, go = 0, step = 0;
+        updates.push((t, dt) => {
+          if (o.userData.led) return;
+          const d = Number.isNaN(lx) ? 0 : Math.hypot(o.position.x - lx, o.position.z - lz);
+          lx = o.position.x; lz = o.position.z; go += (Math.min(1, d / Math.max(dt, 0.001) / 0.05) - go) * Math.min(1, dt * 4); step += d / (rig.stride * s) * Math.PI * 2;
+          rig.pose({ t, phase: ph, go, step, eat: 0, air: 0, lie: !!o.userData.lie });
+        });
+      }
+      return o;
+    },
     // 동물이 (x, z) 둘레를 천천히 돌며 이따금 멈춘다
     wander(o: THREE.Object3D, x: number, z: number, r: number, speed: number, opts: { hop?: number; y?: (x: number, z: number) => number; peck?: boolean; side?: boolean } = {}) {
-      const ph = rnd() * 6;
-      updates.push(t => {
+      const ph = rnd() * 6, rig = o.userData.rig as Rig | undefined;
+      o.userData.led = true;
+      let lx = NaN, lz = 0, step = 0, go = 0, face = ph;
+      updates.push((t, dt) => {
         const pace = t * speed + Math.sin(t * 0.3 + ph) * 1.2 + ph, a = pace / Math.max(r, 0.05);
         const px = x + Math.cos(a) * r + Math.sin(a * 2.3) * r * 0.25, pz = z + Math.sin(a) * r;
         const y = opts.y ? opts.y(px, pz) : heightFast(px, pz);
         o.position.set(px, y + (opts.hop ? Math.abs(Math.sin(t * 7 + ph)) * opts.hop : 0), pz);
         o.rotation.y = faceX(-Math.sin(a), Math.cos(a)) + (opts.side ? Math.PI / 2 : 0);
-        o.rotation.z = opts.peck && Math.sin(t * 1.7 + ph) > 0.6 ? -0.5 : 0;
+        if (rig) {   // 관절이 있으면 가는 쪽을 보고, 간 만큼 다리를 옮기고, 멈추면 고개를 숙인다
+          const dx = px - lx, dz = pz - lz, d = Number.isNaN(lx) ? 0 : Math.hypot(dx, dz), v = d / Math.max(dt, 0.001);
+          if (d > 1e-5) { const turn = faceX(dx, dz) - face; face += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 5); }
+          lx = px; lz = pz; go += (Math.min(1, v / 0.05) - go) * Math.min(1, dt * 4); step += d / (rig.stride * o.scale.x) * Math.PI * 2;
+          o.rotation.y = face; o.rotation.z = 0;
+          rig.pose({ t, phase: ph, go, step, eat: opts.peck ? 1 - ss(0.25, 0.6, go) : 0, air: 0 });
+        } else o.rotation.z = opts.peck && Math.sin(t * 1.7 + ph) > 0.6 ? -0.5 : 0;
       });
     },
   };
@@ -246,15 +257,17 @@ function crowd(k: Kit) {
       speed: fi.speed ?? (role === 'child' ? 0.32 : role === 'elder' ? 0.12 : 0.18 + rnd() * 0.05), step: rnd() * 6,
       at: s0, path: [], wait: rnd() * 2, act: s0.act ?? 'idle', inside: false, talk: false, chat: rnd() * 10, tool: fi.tool ?? s0.tool ?? (role === 'elder' ? 'cane' : null),
       hat: rnd() < look.hatChance && role !== 'child' ? look.hat : (look.hat === 3 ? 3 : 0), back: look.back ?? 0, apron: !!look.apron || (role === 'adult' && rnd() < 0.1),
-      pool: fi.pool ?? [s0], loop: fi.loop, legs: 0, armL: 0, armR: 0, phase: rnd() * 6,
+      pool: fi.pool ?? [s0], loop: fi.loop, legs: 0, armL: 0, armR: 0, phase: rnd() * 6, kneeL: 0, kneeR: 0, elL: 0, elR: 0, lean: 0, dress: false, bob: false,
       name: pick(NAMES), doing: '', seen: shocks.reduce((m, s) => s.age > 2 ? Math.max(m, s.id) : m, 0), rush: 1,
     };
   });
   k.folk.forEach((fi, i) => { if (fi.leader !== undefined) folk[i].leader = folk[fi.leader]; });
   for (const f of folk) if (SEAT.includes(f.act)) f.at.busy = true;
+  // 옷과 머리 모양은 저마다 정해진 값(phase)에서 고른다. 마을 옷차림일 때만 치마가 있다
+  folk.forEach((f, i) => { const v = Math.floor(f.phase * 1000) % 10, look = k.folk[i].look; f.bob = v < 5; f.dress = v < 4 && !f.apron && !f.back && (!look || look === LOOK.folk); });
 
-  const mk = (geo: THREE.BufferGeometry, used: boolean, shadow = false) => {
-    const m = new THREE.InstancedMesh(geo, vc, n);
+  const mk = (geo: THREE.BufferGeometry, used: boolean, shadow = false, each = 1) => {
+    const m = new THREE.InstancedMesh(weld(geo, vc), vc, n * each);
     m.frustumCulled = false;
     m.castShadow = shadow;
     m.visible = used;   // 아무도 안 쓰는 부위는 그리지 않는다
@@ -264,10 +277,10 @@ function crowd(k: Kit) {
   };
   const any = (fn: (f: Folk) => boolean) => folk.some(fn);
   const M = {
-    torso: mk(BODY.torso, true, true), head: mk(BODY.head, true, true), hair: mk(BODY.hair, true),
+    torso: mk(BODY.torso, any(f => !f.dress), true), dress: mk(BODY.dress, any(f => f.dress), true), head: mk(BODY.head, true, true), hair: mk(BODY.hair, any(f => !f.bob)), bob: mk(BODY.bob, any(f => f.bob)), beard: mk(BODY.beard, any(f => f.role === 'elder' && !f.bob)),
     straw: mk(BODY.straw, any(f => f.hat === 1)), helmet: mk(BODY.helmet, any(f => f.hat === 2)), beanie: mk(BODY.beanie, any(f => f.hat === 3)),
     apron: mk(BODY.apron, any(f => f.apron)), pack: mk(BODY.pack, any(f => f.back === 1)), tank: mk(BODY.tank, any(f => f.back === 2)),
-    legL: mk(BODY.leg, true), legR: mk(BODY.leg, true), armL: mk(BODY.arm, true), armR: mk(BODY.arm, true),
+    thigh: mk(BODY.thigh, true, false, 2), shin: mk(BODY.shin, true, false, 2), upper: mk(BODY.upper, true, false, 2), fore: mk(BODY.fore, true, false, 2),   // 왼쪽은 2i, 오른쪽은 2i+1
   };
   const toolNames = Object.keys(TOOL) as Tool[];
   const usesTool = (t: Tool) => any(f => f.tool === t || f.pool.some(s => s.tool === t)) || !!k.note.town && ['bucket', 'basket', 'axe', 'hoe', 'can'].includes(t);
@@ -276,10 +289,12 @@ function crowd(k: Kit) {
   k.folk.forEach((fi, i) => {
     const look = fi.look ?? LOOK.folk, f = folk[i], skin = new THREE.Color(pick(SKIN));
     const bare = look.bare && rnd() < look.bare, shirt = bare ? skin : new THREE.Color(pick(look.shirt)), pants = new THREE.Color(pick(look.pants));
-    M.torso.setColorAt(i, shirt); M.armL.setColorAt(i, shirt); M.armR.setColorAt(i, shirt);
-    M.legL.setColorAt(i, pants); M.legR.setColorAt(i, pants);
+    const sleeve = look.hat === 3 || look.back === 2 || look === LOOK.bee ? shirt : skin;   // 추운 곳·물속에서는 긴소매와 장갑
+    M.torso.setColorAt(i, shirt); M.dress.setColorAt(i, shirt);
+    for (const j of [2 * i, 2 * i + 1]) { M.upper.setColorAt(j, shirt); M.fore.setColorAt(j, sleeve); M.thigh.setColorAt(j, pants); M.shin.setColorAt(j, pants); }
     M.head.setColorAt(i, skin);
-    M.hair.setColorAt(i, new THREE.Color(f.role === 'elder' ? 0xc8c8c4 : pick(HAIR)));
+    const hair = new THREE.Color(f.role === 'elder' ? 0xc4c8cc : pick(HAIR));
+    M.hair.setColorAt(i, hair); M.bob.setColorAt(i, hair); M.beard.setColorAt(i, hair);
     const hatC = new THREE.Color(pick(look.hatColor ?? HATS));
     M.straw.setColorAt(i, hatC); M.helmet.setColorAt(i, hatC); M.beanie.setColorAt(i, hatC);
     M.apron.setColorAt(i, new THREE.Color(f.role === 'vendor' ? 0xf2ead8 : 0xe8d6b0));
@@ -301,54 +316,71 @@ function crowd(k: Kit) {
     f.wait = a + rnd() * (b - a);
   });
 
-  const base = new THREE.Matrix4(), part = new THREE.Matrix4(), out = new THREE.Matrix4(), hand = new THREE.Matrix4(), offHand = new THREE.Matrix4().makeTranslation(0, -0.046, 0);
+  const base = new THREE.Matrix4(), part = new THREE.Matrix4(), out = new THREE.Matrix4(), hand = new THREE.Matrix4(), offHand = new THREE.Matrix4().makeTranslation(0, -JOINT.hand, 0), upper = new THREE.Matrix4(), top = new THREE.Matrix4(), joint = new THREE.Matrix4();
   const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), pos = new THREE.Vector3(), q = new THREE.Quaternion(), qp = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(1, 0, 0), scl = new THREE.Vector3();
   const meshes = [...Object.values(M), ...Object.values(T)];
   function pose(i: number, f: Folk) {
-    if (f.inside) { for (const m of meshes) m.setMatrixAt(i, ZERO); return; }
+    if (f.inside) { for (const m of meshes) { if (m.count > n) { m.setMatrixAt(2 * i, ZERO); m.setMatrixAt(2 * i + 1, ZERO); } else m.setMatrixAt(i, ZERO); } return; }
     const pitch = f.act === 'lie' ? -Math.PI / 2 : f.act === 'swim' ? Math.PI / 2 : 0;
     pos.set(f.x, f.y, f.z); q.setFromAxisAngle(up, f.ry).multiply(qp.setFromAxisAngle(ax, pitch)); scl.setScalar(f.size * reveal);
     base.compose(pos, q, scl);
-    for (const m of [M.torso, M.head, M.hair]) m.setMatrixAt(i, base);
-    M.straw.setMatrixAt(i, f.hat === 1 ? base : ZERO); M.helmet.setMatrixAt(i, f.hat === 2 ? base : ZERO); M.beanie.setMatrixAt(i, f.hat === 3 ? base : ZERO);
-    M.apron.setMatrixAt(i, f.apron ? base : ZERO); M.pack.setMatrixAt(i, f.back === 1 ? base : ZERO); M.tank.setMatrixAt(i, f.back === 2 ? base : ZERO);
-    const limb = (m: THREE.InstancedMesh, x: number, y: number, rx: number) => { part.makeRotationX(rx).setPosition(x, y, 0); m.setMatrixAt(i, out.multiplyMatrices(base, part)); return out; };
-    const seated = f.act === 'sit' || f.act === 'bench' || f.act === 'fish' || f.act === 'strum' || f.act === 'roast';
-    limb(M.legL, -0.011, 0.05, f.legs);
-    limb(M.legR, 0.011, 0.05, seated || f.act === 'kneel' ? f.legs : -f.legs);
-    limb(M.armL, -0.03, 0.098, f.armL);
-    hand.multiplyMatrices(limb(M.armR, 0.03, 0.098, f.armR), offHand);
+    // 윗몸은 엉덩이에서 숙이고, 머리는 그만큼 들어 앞을 본다. 아이는 머리가 더 크다
+    upper.multiplyMatrices(base, part.makeRotationX(f.lean).setPosition(0, JOINT.hip - JOINT.hip * Math.cos(f.lean), -JOINT.hip * Math.sin(f.lean)));
+    const hs = f.role === 'child' ? 1.24 : 1.04;
+    top.multiplyMatrices(upper, part.makeRotationX(-f.lean * 0.6).scale(scl.setScalar(hs)).setPosition(0, JOINT.neck - JOINT.neck * hs * Math.cos(f.lean * 0.6), JOINT.neck * hs * Math.sin(f.lean * 0.6)));
+    const show = (m: THREE.InstancedMesh, on: boolean, mx: THREE.Matrix4) => m.setMatrixAt(i, on ? mx : ZERO);
+    show(M.torso, !f.dress, upper); show(M.dress, f.dress, upper); show(M.head, true, top); show(M.hair, !f.bob, top); show(M.bob, f.bob, top); show(M.beard, f.role === 'elder' && !f.bob, top);
+    show(M.straw, f.hat === 1, top); show(M.helmet, f.hat === 2, top); show(M.beanie, f.hat === 3, top);
+    show(M.apron, f.apron, upper); show(M.pack, f.back === 1, upper); show(M.tank, f.back === 2, upper);
+    // 팔다리: 위 마디를 돌리고, 그 끝에서 아래 마디를 굽힌다. 무릎은 뒤로, 팔꿈치는 앞으로
+    const limb = (a: THREE.InstancedMesh, b: THREE.InstancedMesh, j: number, from: THREE.Matrix4, x: number, y: number, len: number, rx: number, bend: number) => {
+      a.setMatrixAt(j, joint.multiplyMatrices(from, part.makeRotationX(rx).setPosition(x, y, 0)));
+      b.setMatrixAt(j, out.multiplyMatrices(joint, part.makeRotationX(bend).setPosition(0, -len, 0)));
+      return out;
+    };
+    const seated = f.act === 'sit' || f.act === 'bench' || f.act === 'fish' || f.act === 'strum' || f.act === 'roast', J = JOINT;
+    limb(M.thigh, M.shin, 2 * i, base, -J.hipX, J.hip, J.thigh, f.legs, f.kneeL);
+    limb(M.thigh, M.shin, 2 * i + 1, base, J.hipX, J.hip, J.thigh, seated || f.act === 'cower' ? f.legs : f.act === 'kneel' ? 0.1 : -f.legs, f.kneeR);
+    limb(M.upper, M.fore, 2 * i, upper, -J.shoulderX, J.shoulder, J.upper, f.armL, f.elL);
+    hand.multiplyMatrices(limb(M.upper, M.fore, 2 * i + 1, upper, J.shoulderX, J.shoulder, J.upper, f.armR, f.elR), offHand);
     for (const t of toolNames) T[t].setMatrixAt(i, f.tool === t && !(t === 'cane' && seated) ? hand : ZERO);
   }
+  // 관절 한 벌: 무릎 둘, 팔꿈치 둘, 윗몸 숙임
+  const bend = (f: Folk, kneeL: number, kneeR: number, elL: number, elR: number, lean: number) => { f.kneeL = kneeL; f.kneeR = kneeR; f.elL = elL; f.elR = elR; f.lean = lean + (f.role === 'elder' ? 0.16 : 0); };
   // 행동별 자세 (머무는 동안). y 는 발 기준 높이 보정
   function act(f: Folk, t: number, ground: number) {
     const s = Math.sin(t * 4 + f.phase);
     f.y = ground;
+    bend(f, 0, 0, -0.12, -0.12, 0);
     switch (f.act) {
-      case 'sit': case 'roast': case 'strum': case 'fish':
-        f.legs = -1.5; f.y = ground - 0.05 * f.size + 0.012;
-        f.armL = -0.4;
-        f.armR = f.act === 'roast' ? -1.1 + s * 0.05 : f.act === 'strum' ? -0.6 + Math.sin(t * 12 + f.phase) * 0.15 : f.act === 'fish' ? -1.2 + Math.sin(t * 0.8 + f.phase) * 0.08 : f.talk ? -0.5 + s * 0.3 : -0.4;
-        if (f.act === 'strum') f.armL = -0.9;
+      case 'sit': case 'roast': case 'strum': case 'fish':   // 무릎을 세우고 앉는다
+        f.legs = -2.05; f.y = ground - 0.05 * f.size + 0.014;
+        bend(f, 1.75, 1.75, -0.7, -0.7, -0.06);
+        f.armL = -0.55;
+        f.armR = f.act === 'roast' ? -1.1 + s * 0.05 : f.act === 'strum' ? -0.6 + Math.sin(t * 12 + f.phase) * 0.15 : f.act === 'fish' ? -1.2 + Math.sin(t * 0.8 + f.phase) * 0.08 : f.talk ? -0.6 + s * 0.3 : -0.55;
+        if (f.act === 'roast' || f.act === 'fish') f.elR = -0.25;
+        if (f.act === 'strum') { f.armL = -0.9; f.elR = -1.1; }
         break;
-      case 'bench': f.legs = -1.4; f.armL = f.armR = -0.3; f.y = ground + 0.07 * BENCH - 0.05 * f.size; break;
-      case 'work': f.legs = 0.15; f.armR = -1.5 + s * 1.0; f.armL = f.armR * 0.7; break;
-      case 'pick': f.legs = 0; f.armR = -2.6 + s * 0.3; f.armL = -2.4 - s * 0.3; break;
-      case 'kneel': f.legs = -1.2; f.y = ground - 0.02 * f.size; f.armR = -0.9 + s * 0.3; f.armL = -0.9 - s * 0.3; break;
-      case 'lie': f.legs = 0; f.armL = f.armR = 0; f.y = ground + 0.012; break;
+      case 'bench': f.legs = -1.45; bend(f, 1.4, 1.4, -0.95, -0.95, 0); f.armL = f.armR = -0.35; f.y = ground + 0.07 * BENCH - 0.045 * f.size; break;
+      case 'work': f.legs = 0.32; f.armR = -1.55 + s * 0.85; f.armL = f.armR * 0.85; bend(f, 0.1, 0.35, -0.45 + s * 0.25, -0.45 + s * 0.25, 0.28 - s * 0.2); break;   // 들 때 펴고 내리칠 때 숙인다
+      case 'pick': f.legs = 0; f.armR = -2.6 + s * 0.3; f.armL = -2.4 - s * 0.3; bend(f, 0, 0, -0.35 - s * 0.2, -0.35 + s * 0.2, -0.1); break;
+      case 'kneel': f.legs = -1.5; f.y = ground - 0.023 * f.size; f.armR = -0.95 + s * 0.3; f.armL = -0.95 - s * 0.3; bend(f, 1.5, 1.45, -0.35, -0.35, 0.42 + s * 0.05); break;   // 한쪽 무릎을 꿇는다
+      case 'lie': f.legs = 0; f.armL = f.armR = 0; f.y = ground + 0.014; break;
       case 'swim': f.legs = Math.sin(t * 10 + f.phase) * 0.4; f.armL = f.armR = -2.9; f.y = f.at.y ?? ground; break;
-      case 'wave': f.legs = 0; f.armL = 0; f.armR = -2.7 + Math.sin(t * 8 + f.phase) * 0.3; break;
-      case 'photo': f.legs = 0; f.armR = f.armL = -1.6; break;
-      case 'water': f.legs = 0; f.armR = -0.9 + s * 0.05; f.armL = -0.1; break;
-      case 'spar': f.legs = 0.2; f.armR = -2.0 + Math.sin(t * 5 + f.phase) * 1.0; f.armL = -0.5; break;
-      case 'throw': { const k2 = (t * 0.4 + f.phase) % 1; f.legs = 0.2; f.armR = k2 < 0.7 ? -2.8 * (k2 / 0.7) : -2.8 + (k2 - 0.7) / 0.3 * 2.6; f.armL = -0.4; break; }
-      case 'vend': f.legs = 0; f.armL = -0.2; f.armR = -0.4 + Math.sin(t * 3 + f.step) * 0.25 * (Math.sin(t * 0.5 + f.step) > 0.3 ? 1 : 0); break;
-      case 'cower': f.legs = -1.2; f.y = ground - 0.02 * f.size; f.armL = f.armR = -2.8 + Math.sin(t * 22 + f.phase) * 0.06; break;   // 머리를 감싸고 웅크리기
-      case 'cheer': f.legs = 0; f.armL = f.armR = -2.7 + Math.sin(t * 6 + f.phase) * 0.35; f.y = ground + Math.abs(Math.sin(t * 6 + f.phase)) * 0.018; break;
-      case 'splash': { const c = (t * 1.1) % 1; f.legs = 0.2; f.armL = f.armR = c < 0.5 ? -0.3 : -1.9; break; }   // 양동이 끼얹기
+      case 'wave': f.legs = 0; f.armL = 0; f.armR = -2.5; f.elR = Math.sin(t * 8 + f.phase) * 0.35 - 0.35; break;
+      case 'photo': f.legs = 0; f.armR = f.armL = -1.2; f.elL = f.elR = -0.9; break;
+      case 'water': f.legs = 0; f.armR = -0.8 + s * 0.05; f.elR = -0.35; f.armL = -0.1; f.lean = 0.12; break;
+      case 'spar': f.legs = 0.3; f.armR = -1.9 + Math.sin(t * 5 + f.phase) * 0.9; f.armL = -0.5; bend(f, 0.2, 0.3, -1, -0.5, 0.12); break;
+      case 'throw': { const k2 = (t * 0.4 + f.phase) % 1; f.legs = 0.2; f.armR = k2 < 0.7 ? -2.8 * (k2 / 0.7) : -2.8 + (k2 - 0.7) / 0.3 * 2.6; f.armL = -0.4; bend(f, 0.1, 0.2, -0.5, k2 < 0.7 ? -0.9 : -0.2, k2 < 0.7 ? -0.12 : 0.2); break; }
+      case 'vend': f.legs = 0; f.armL = -0.35; f.armR = -0.5 + Math.sin(t * 3 + f.step) * 0.3 * (Math.sin(t * 0.5 + f.step) > 0.3 ? 1 : 0); f.elL = f.elR = -0.95; break;
+      case 'cower': f.legs = -1.95; f.y = ground - 0.024 * f.size; f.armL = f.armR = -2.35 + Math.sin(t * 22 + f.phase) * 0.05; bend(f, 2.15, 2.15, -1.55, -1.55, 0.5); break;   // 머리를 감싸고 쪼그려 앉기
+      case 'cheer': f.legs = 0; f.armL = f.armR = -2.65 + Math.sin(t * 6 + f.phase) * 0.3; f.elL = f.elR = -0.25; f.y = ground + Math.abs(Math.sin(t * 6 + f.phase)) * 0.018; break;
+      case 'splash': { const c = (t * 1.1) % 1; f.legs = 0.3; f.armL = f.armR = c < 0.5 ? -0.3 : -1.7; bend(f, 0.1, 0.25, -0.5, -0.5, c < 0.5 ? -0.1 : 0.25); break; }   // 양동이 끼얹기
       default:
         f.legs *= 0.8; f.armL *= 0.8;
-        f.armR = f.talk ? -0.5 + s * 0.3 : f.armR * 0.8;   // 수다: 손짓
+        f.armR = f.talk ? -0.6 + s * 0.25 : f.armR * 0.8;   // 수다: 손짓
+        if (f.talk) f.elR = -0.9 - s * 0.35;
+        if (f.tool === 'basket') { f.armR = -0.45; f.elR = -1.05; }
     }
   }
   // 신의 힘에 대한 기본 반응: 번개엔 달아나 웅크리고, 물이 오면 높은 곳을 찾고, 햇살엔 모여 두 팔을 든다
@@ -416,11 +448,15 @@ function crowd(k: Kit) {
       f.y = f.act === 'swim' ? f.at.y ?? ground : ground + Math.abs(Math.sin(f.step)) * (f.rush > 1.8 ? 0.012 : 0.005);
       const turn = Math.atan2(dx, dz) - f.ry;
       f.ry += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 10);
-      if (f.act === 'swim') { f.legs = Math.sin(t * 10 + f.phase) * 0.4; f.armL = f.armR = -2.9; continue; }
+      if (f.act === 'swim') { f.legs = Math.sin(t * 10 + f.phase) * 0.4; f.armL = f.armR = -2.9; bend(f, 0, 0, 0, 0, 0); continue; }
       const swing = Math.sin(f.step) * (f.role === 'child' ? 0.8 : f.role === 'elder' ? 0.35 : 0.6);
       f.legs = swing; f.armL = -swing * 0.8; f.armR = f.tool ? -0.1 : swing * 0.8;
+      // 뒤로 간 다리가 앞으로 나올 때 무릎이 굽는다. 뛸 때는 더 굽고 앞으로 기운다
+      const run = f.rush > 1.8, c = Math.cos(f.step), lift = run ? 1.25 : 0.75;
+      bend(f, Math.max(0, -c) * lift + 0.08, Math.max(0, c) * lift + 0.08, run ? -1.15 : -0.3, f.tool === 'basket' ? -1.05 : f.tool ? -0.15 : run ? -1.15 : -0.3, run ? 0.22 : 0.04);
+      if (f.tool === 'basket') f.armR = -0.45;
       if (afloat) { f.armL = -2 + Math.sin(t * 7 + f.phase) * 0.7; f.armR = -2 - Math.sin(t * 7 + f.phase) * 0.7; }
-      else if (f.rush > 1.8 && !f.tool) { f.armL = -2.7 + swing * 0.4; f.armR = -2.7 - swing * 0.4; }   // 두 팔 들고 뛴다
+      else if (f.rush > 1.8 && !f.tool) { f.armL = -2.7 + swing * 0.4; f.armR = -2.7 - swing * 0.4; f.elL = f.elR = -0.3; }   // 두 팔 들고 뛴다
     }
     if (rules.chat && !isNight()) for (let i = 0; i < folk.length; i++) for (let j = i + 1; j < folk.length; j++) {   // 길에서 마주친 어른 둘은 잠시 멈춰 수다
       const a = folk[i], b = folk[j];
@@ -491,11 +527,12 @@ function villageScene(k: Kit) {
 
   // 집 소품: 창가 화분·우체통·장작더미·빨래줄·텃밭·창문 불빛·굴뚝 연기
   const cloths: THREE.Matrix4[] = [], clothCols: THREE.Color[] = [];
+  const boxes: { home: Home; m: THREE.Matrix4 }[] = [];
   let smoke = 0;
   town.homes.forEach((h, i) => {
     if (LOD.props < 1 && i % 2) return;
     const m = homeMat(h);
-    at(flowerBox, m);
+    boxes.push({ home: h, m });
     if (i % 3 === 0) at(mailbox, m);
     if (i % 2 === 0) at(woodpile, m);
     if (i % 3 === 1) {
@@ -510,6 +547,12 @@ function villageScene(k: Kit) {
       smoke++;
     }
   });
+  if (boxes.length) {   // 창가 화분: 불에 탄 집에서는 시든 화분(house.ts)으로 바뀌므로 감춘다
+    const fm = new THREE.InstancedMesh(weld(flowerBox, vc), vc, boxes.length);
+    g.add(fm);
+    let calm = false;
+    k.updates.push(() => { if (calm && !damages.size) return; calm = !damages.size; boxes.forEach(({ home, m }, i) => { const d = damageOf(home); fm.setMatrixAt(i, d?.kind === 'burn' ? GONE : m); }); fm.instanceMatrix.needsUpdate = true; });
+  }
   if (cloths.length) {   // 빨래: 바람에 흔들린다
     const cm = new THREE.InstancedMesh(clothGeo, vc, cloths.length), sw = new THREE.Matrix4(), out = new THREE.Matrix4();
     clothCols.forEach((c, i) => cm.setColorAt(i, c));
@@ -737,7 +780,7 @@ function campScene(k: Kit) {
     const pile = { x: crate.x + 0.05, z: crate.z - 0.18 };
     k.put(logPile, pile.x, pile.z, 0.4);
   }
-  if (LOD.animals) { const dog = k.animal('dog'); dog.position.set(fire.x + 0.05, heightFast(fire.x + 0.05, fire.z - 0.3), fire.z - 0.3); dog.rotation.set(0, faceX(0, 1), 0); dog.scale.y *= 0.6; }
+  if (LOD.animals) { const dog = k.animal('dog'); dog.position.set(fire.x + 0.05, heightFast(fire.x + 0.05, fire.z - 0.3), fire.z - 0.3); dog.rotation.set(0, faceX(0, 1), 0); dog.userData.lie = true; }
 }
 
 // 초원: 양 떼와 지팡이 든 목동, 연 날리는 아이, 담요 위 소풍, 산책하는 사람들
@@ -1032,6 +1075,7 @@ function build(site: Site) {
       lifeGroup.remove(g);
       g.traverse(o => {
         if (o instanceof THREE.InstancedMesh) o.dispose();
+        else if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
         else if (o instanceof THREE.Sprite && o.material !== bubbleMat) o.material.dispose();
         else if (o instanceof THREE.Mesh && o.parent === g && (o.material === vcFlat || o.material === glowMat || o.material === nightMat)) o.geometry.dispose();   // 합친 소품
       });

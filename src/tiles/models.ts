@@ -1,9 +1,10 @@
 // 장식 공용 도우미: 정점 색 칠하기·합치기, 재질, 인스턴스 묶음, 칸 안 배치, 떠오르는 입자
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { R, SQ3, type Hex } from '../core/hex';
 import { heightFast, shared } from '../world/terrain';
 import type { Kind } from './kinds';
+import { useShade } from './shape';
 
 export type Ctx = { kindAt: (h: Hex) => Kind | undefined; g: THREE.Group; updates: ((t: number) => void)[] };
 
@@ -16,6 +17,20 @@ export function paint(g: THREE.BufferGeometry, color: number) {
   return ng;
 }
 export const merge = (...gs: THREE.BufferGeometry[]) => mergeGeometries(gs)!;
+// 같은 꼭짓점을 하나로 묶어 그래픽 카드가 할 일을 줄인다(모습은 같다). 각진 재질은 화면에서 면의 방향을 구하니 법선이 달라도 묶는다
+const welded = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+export function weld(g: THREE.BufferGeometry, m: THREE.Material) {
+  if (g.index && m !== vcFlat || m !== vc && m !== vcFlat) return g;
+  let o = welded.get(g);
+  if (!o) {
+    const s = new THREE.BufferGeometry(), zero = (k: number) => new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * k), k);
+    s.setIndex(g.index);
+    for (const [k, a] of Object.entries(g.attributes)) s.setAttribute(k, k === 'uv' || m === vcFlat && k === 'normal' ? zero(a.itemSize) : a);
+    o = mergeVertices(s, 1e-6); o.setDrawRange(g.drawRange.start, g.drawRange.count); o.userData = g.userData;
+    welded.set(g, o);
+  }
+  return o;
+}
 export const prism = (r: number, len: number) => new THREE.CylinderGeometry(r, r, len, 3).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2);
 // 울퉁불퉁한 돌: 같은 위치의 정점은 같은 만큼 밀어서 틈이 안 생기게
 export function lumpy(g: THREE.BufferGeometry, amt: number) {
@@ -67,7 +82,7 @@ export function batch(geo: THREE.BufferGeometry, m: THREE.Material = vc) {
       cols.push(color instanceof THREE.Color ? color : new THREE.Color(color ?? 0xffffff));
     },
     build() {
-      const inst = new THREE.InstancedMesh(geo, m, Math.max(1, mats.length));
+      const inst = useShade(new THREE.InstancedMesh(weld(geo, m), m, Math.max(1, mats.length)));
       mats.forEach((mx, i) => { inst.setMatrixAt(i, mx); inst.setColorAt(i, cols[i]); });
       inst.count = mats.length;
       inst.castShadow = inst.receiveShadow = true;

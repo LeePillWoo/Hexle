@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { key, type Hex } from '../core/hex';
 import { cellsOf, type Cell, type Kind } from './kinds';
-import { vc, vcFlat, type Ctx } from './models';
+import { vc, vcFlat, weld, type Ctx } from './models';
 import { CLUTTER, LAND_CLUSTER, LAND_SINGLE, lakeDecor } from './land';
 import { SEA_CLUSTER } from './sea';
 import { EXTRA_CLUSTER } from './extras';
 import { emitters } from '../audio/emitters';
 import { notes, sites } from './life';
 import { setHomes } from '../world/powers';
+import { useShade } from './shape';
 
 export { lighthouse } from './land';
 
@@ -40,10 +41,11 @@ function gather(g: THREE.Group) {
     groups.set(id, [...(groups.get(id) ?? []), o]);
   }
   for (const ms of groups.values()) {
-    const inst = new THREE.InstancedMesh(ms[0].geometry, ms[0].material, ms.length), white = new THREE.Color(0xffffff);
+    const inst = new THREE.InstancedMesh(weld(ms[0].geometry, ms[0].material as THREE.Material), ms[0].material, ms.length), white = new THREE.Color(0xffffff);
     let big = 0;
     ms.forEach((m, i) => { m.updateMatrix(); inst.setMatrixAt(i, m.matrix); inst.setColorAt(i, white); big = Math.max(big, m.scale.x); m.userData.inst = { inst, i }; });
     inst.castShadow = ms[0].castShadow; inst.receiveShadow = ms[0].receiveShadow;
+    useShade(inst);
     ms[0].geometry.computeBoundingSphere();
     const r = ms[0].geometry.boundingSphere!.radius * big;
     if (CLUTTER.has(ms[0].geometry)) inst.userData.hideAt = Math.max(9, r * HIDE);

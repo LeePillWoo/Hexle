@@ -52,6 +52,7 @@ export function addItem(kind: ItemKind, x: number, z: number) {
 }
 export function removeItem(it: Item) {
   itemGroup.remove(it.obj);
+  it.obj.traverse(o => { if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose(); });
   const i = items.indexOf(it);
   if (i >= 0) items.splice(i, 1);
 }
@@ -98,5 +99,5 @@ export function restore(newCells: Cell[], newItems: { kind: ItemKind; x: number;
 
 export function update(t: number, dist = 0) {
   for (const o of decor.children) { o.userData.update?.(t); o.userData.zoom?.(dist); }
-  for (const it of items) updateItem(it, t);
+  for (const it of items) updateItem(it, t, dist);
 }

@@ -224,25 +224,30 @@ const mat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
 mat.onBeforeCompile = s => {
   Object.assign(s.uniforms, shared);
   const head = 'uniform float time;\n' + FIELD_GLSL + 'varying vec3 vW;\nvarying vec3 vN;\n';
-  // 바위 굴곡: 높이값 h 의 화면 미분으로 노멀을 기울이는 범프 매핑 (텍스처 없이 메시보다 잘게)
+  // 바위의 각진 면: 세모 격자마다 높이를 하나씩 뽑아 면마다 한 방향으로 기울인다. 기울기를 식으로 바로 구한다
+  // (화면 미분 dFdx 로 구하면 지형 삼각형 경계마다 값이 튀어 흰 점과 격자가 보인다)
   const bump = /* glsl */`
     float rockMask = 0.0;
-    vec3 bumpN(vec3 n, vec3 p, float h) {
-      vec3 dpdx = dFdx(p), dpdy = dFdy(p);
-      vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx);
-      float det = dot(dpdx, r1);
-      vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
-      return normalize(abs(det) * n - grad);
+    vec2 facet(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      float a = hash(i), d = hash(i + 1.0);
+      if (f.x > f.y) { float b = hash(i + vec2(1, 0)); return vec2(b - a, d - b); }
+      float c = hash(i + vec2(0, 1)); return vec2(d - c, c - a);
     }
   `;
   s.vertexShader = head + s.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;\nvN = normalize(mat3(modelMatrix) * normal);');
   s.fragmentShader = head + bump + s.fragmentShader
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      // 바위: 비탈을 따라 흘러내린 결 + 잔 굴곡 (바위가 아닌 곳은 건너뛴다)
-      float hb = 0.0;
-      if (rockMask > 0.01) hb = fbm(vec2(vW.x + vW.z, vW.y * 2.0) * vec2(2.2, 3.0)) * 0.08 + fbm(vW.xz * 4.0 + vW.y * 2.0) * 0.03;
-      normal = bumpN(normal, -vViewPosition, hb * rockMask);`)
+      // 바위: 큰 면과 그 위의 잔 면 (바위가 아닌 곳과 먼 곳은 건너뛴다)
+      float rk = rockMask * smoothstep(30.0, 14.0, vViewPosition.z);
+      if (rk > 0.01) {
+        bool alongZ = abs(vN.x) > abs(vN.z);
+        vec2 p = vec2((alongZ ? vW.z : vW.x) + vW.y * 0.4, vW.y * 1.25);
+        vec2 a = facet(p * 2.6) * 0.62 + facet(p * 5.3 + 7.3) * 0.22;
+        vec3 vg = (viewMatrix * vec4(alongZ ? vec3(0.0, a.y, a.x) : vec3(a.x, a.y, 0.0), 0.0)).xyz * rk;
+        normal = normalize(normal - vg + normal * dot(vg, normal));
+      }`)
     .replace('#include <color_fragment>', `
       vec4 fld = fieldAt(vW.xz), f2 = field2At(vW.xz), f3 = field3At(vW.xz);
       float lvl = waterLevel(vW.xz);

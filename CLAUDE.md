@@ -18,6 +18,9 @@ main 에 push(PR 합치기 포함)하면 `.github/workflows/deploy.yml` 이 공�
 - 주민의 하루는 `life.ts` 의 `villageScene` 이 정한다: `plan`(시간표) → `choose`(급한 일 먼저: 불 끄기, 고치기, 비 피하기, 하루 일과) → `arrive`. 장면은 확대했을 때만 있으므로, 멀리 있을 때도 불과 피해는 `powers.ts` 가 스스로 끝낸다
 - 신의 힘(`world/powers.ts`)은 플레이어가 쓸 때만 일어난다. 피해는 저장하지 않고 반드시 되돌아온다. 주민이 다치는 표현은 넣지 않는다
 - 셰이더는 내장 그래픽이 기준이다. 지형·물의 `fbm` 은 그 재료가 보이는 곳에서만 부른다. 실시간 광원을 껐다 켜면 모든 재질이 다시 컴파일되니 스프라이트로 빛을 낸다
+- 바위의 각진 면은 `world/terrain.ts` 의 `facet` 이 위치로 구한다. 화면 미분(`dFdx`)으로 되돌리면 삼각형 경계에 흰 점이 생긴다
+- 모델은 `tiles/shape.ts` 의 `hull`·`post`·`body` 로 각진 면을 만든다. 주민 `people.ts`, 집 `house.ts`(그을린·덧댄 모습 포함), 활엽수 `trees.ts`, 마을 가운데 `square.ts`, 성·피라미드·등대·야자수·바위 `landmarks.ts`, 용궁·난파선·유적 `seamarks.ts`. 관절 있는 동물은 `items/beasts.ts`(땅)·`birds.ts`·`swimmers.ts`(물)에 있고 `rigs.ts` 가 모은다. 뼈대와 걸음은 `rigkit.ts`. 피해 입은 집은 `world/ruins.ts` 가 잠시 갈아 끼운다
+- 여러 번 그리는 모델은 안 보이는 면을 `cut` 으로 빼고, 무거우면 `withShade` 로 그림자용 단순 모양을 붙인다
 - 같은 모양은 `batch()`(InstancedMesh)로 묶는다. 드로우콜이 곧 속도다
 
 ## 지킬 점

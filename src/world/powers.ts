@@ -5,6 +5,7 @@ import { ss } from '../core/noise';
 import { FIELD_GLSL, heightFast, shared, surfaceAt } from './terrain';
 import { clock } from './clock';
 import { smokeTex } from '../tiles/models';
+import { ruinGroup, updateRuins } from './ruins';
 import { emitters, type Emitter } from '../audio/emitters';
 
 export type PowerKind = 'bolt' | 'flood' | 'rain' | 'sun';
@@ -19,16 +20,16 @@ export const POWER_START: Record<PowerKind, number> = { bolt: 3, flood: 1, rain:
 export const REACH: Record<PowerKind, number> = { bolt: 0.35, flood: 4.6, rain: 2.6, sun: 1.8 };
 
 // 집: 마을 장식이 등록한다. obj 는 그을음 색을 입힐 메시
-export type Ruin = { x: number; z: number; s: number; tall?: boolean; obj?: THREE.Object3D };
+export type Ruin = { x: number; z: number; s: number; tall?: boolean; face?: number; look?: number; obj?: THREE.Object3D };   // look: 집 모양 번호
 // 용마루 높이: 불과 번개는 지붕 위에서 보여야 한다
 const ridge = (h: Ruin) => (0.78 + (h.tall ? 0.14 : 0)) * h.s;
-let homes: Ruin[] = [];
+let homes: Ruin[] = [], homeAt = new Map<string, Ruin>();
 const hk = (h: { x: number; z: number }) => `${h.x.toFixed(2)},${h.z.toFixed(2)}`;
 export type Fire = { x: number; z: number; y: number; heat: number; age: number; size: number; home?: string; em: Emitter };
 export type Damage = { x: number; z: number; s: number; amount: number; kind: 'burn' | 'mud'; workers: number };
 export type Shock = { id: number; kind: PowerKind; x: number; z: number; r: number; age: number };
 export const fires: Fire[] = [], damages = new Map<string, Damage>(), shocks: Shock[] = [];
-export const group = new THREE.Group();
+export const group = new THREE.Group().add(ruinGroup);
 export const events: { kind: 'thunder' | 'flood' | 'rain' | 'sun' | 'hiss' | 'fixed'; x: number; z: number }[] = [];   // 소리·안내가 꺼내 간다
 export const fx = { flash: 0, shake: 0, haze: 0 };
 
@@ -47,16 +48,17 @@ export function homeOnRay(ray: THREE.Ray) {
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const TINT = { burn: new THREE.Color(0x5a4c44), mud: new THREE.Color(0xb8966a) }, WHITE = new THREE.Color(0xffffff), tmpC = new THREE.Color();
+export const damageOf = (h: { x: number; z: number }) => damages.get(hk(h));
 function tint(h: Ruin | undefined, d?: Damage) {
   const at = h?.obj?.userData.inst as { inst: THREE.InstancedMesh; i: number } | undefined;
   if (!at) return;
-  at.inst.setColorAt(at.i, d ? tmpC.copy(WHITE).lerp(TINT[d.kind], Math.min(1, d.amount * 1.1)) : WHITE);
+  at.inst.setColorAt(at.i, d ? tmpC.copy(WHITE).lerp(TINT[d.kind], Math.min(1, d.amount * (d.kind === 'mud' ? 0.3 : 1.1))) : WHITE);
   at.inst.instanceColor!.needsUpdate = true;
 }
 // 장식을 다시 만들 때마다: 남은 피해는 새 메시에 다시 입히고, 사라진 집의 피해는 지운다
 export function setHomes(list: Ruin[]) {
   homes = list;
-  const byKey = new Map(list.map(h => [hk(h), h]));
+  const byKey = homeAt = new Map(list.map(h => [hk(h), h]));
   for (const [k, d] of damages) { const h = byKey.get(k); if (h) tint(h, d); else damages.delete(k); }
   for (const f of fires) { if (f.home && !byKey.has(f.home)) f.heat = 0; if (f.heat > 0 && !emitters.includes(f.em)) emitters.push(f.em); }
 }
@@ -347,4 +349,5 @@ export function updatePowers(dt0: number, camera: THREE.Camera) {
     const h = homes.find(o => hk(o) === k);
     if (d.amount <= 0) { damages.delete(k); tint(h); if (!damages.size) events.push({ kind: 'fixed', x: d.x, z: d.z }); } else tint(h, d);
   }
+  updateRuins(homeAt, damages, k => fires.some(f => f.home === k));
 }
