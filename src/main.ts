@@ -55,7 +55,7 @@ let selection: Selection | null = null, loading = false;
 
 const hud = createHud({
   onMode: m => setMode(m),
-  onDive: down => { cam.dive(down); setMode(down ? 'sea' : 'island'); },
+  onDive: down => { cam.dive(down); if (visiting) hud.say(''); setMode(down ? 'sea' : 'island'); },
   onToggle: g => { overlay.grid.visible = overlay.edge.visible = overlay.seaEdge.visible = g; },   // 격자와 영역 경계선은 함께
   onSound: on => sound.setEnabled(on),
   onErase: on => { if (on) choose(null); placement.clear(); hud.say(on ? '지울 타일이나 생물을 클릭하세요' + ESC : '', true, on); },
@@ -328,12 +328,15 @@ renderer.setAnimationLoop(t => {
   state.update(now, cam.camera.position.distanceTo(cam.controls.target));
   cam.update(dt);
   const under = cam.isUnderwater();
-  if (under !== wasUnder) { wasUnder = under; water.setUnderwater(under); sound.setUnderwater(under); hud.syncDive(under); setMode(under ? 'sea' : 'island'); }
+  if (under !== wasUnder) { wasUnder = under; water.setUnderwater(under); sound.setUnderwater(under); }
+  // 잠수하거나 떠오르는 동안은 단추가 가려는 쪽을 가리킨다. 도착했거나 도중에 끊겼으면 실제 있는 곳에 맞춘다
+  const swimming = cam.swimming();
+  if (!swimming && hud.diving !== under) { hud.syncDive(under); setMode(under ? 'sea' : 'island'); }
   const tg = cam.controls.target, dist = cam.camera.position.distanceTo(tg);
   // 어느 장소든 가까이 확대하면 그 묶음 한가운데로 스르륵 내려앉는다 (생활 디테일은 가까이 있을 때만 생긴다). 다시 멀어지면 해제
-  // 카드를 놓거나 지우는 중에는 화면을 끌고 가지 않는다
+  // 카드를 놓거나 지우는 중에는 화면을 끌고 가지 않는다. 잠수하러 가는 길에 지나치는 곳에도 내려앉지 않는다
   const busy = !!selection || hud.erasing || trouble();
-  if (!visiting && dist < 4.5 && !under && !busy) {
+  if (!visiting && dist < 4.5 && !under && !busy && !swimming) {
     const site = nearestSite(tg.x, tg.z, false, 1.6);
     if (site) {
       const p = toWorld(mostConnected(site.comp)), info = TILE_INFO[site.kind];
