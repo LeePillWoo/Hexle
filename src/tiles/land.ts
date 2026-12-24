@@ -518,6 +518,9 @@ function castle(ctx: Ctx, comp: Hex[]) {
   for (const p of towers.values()) ctx.g.add(placed(towerGeo, p.x, heightFast(p.x, p.z) - 0.08, p.z, 0.8));
 }
 
+// 멀리서 숨겨도 어떤 타일인지 알아보는 데 지장이 없는 소품
+export const CLUTTER: ReadonlySet<THREE.BufferGeometry> = new Set([crateGeo, barrelGeo, fenceGeo, benchGeo]);
+
 // 화산: 분화구에 용암 호수·빛·연기, 비탈엔 검은 바위와 고사목
 function volcanoDecor(ctx: Ctx, comp: Hex[]) {
   const { x: cx, z: cz } = centroid(comp), { crater, R: vr } = volcanoSize(comp.length), y = heightFast(cx, cz);

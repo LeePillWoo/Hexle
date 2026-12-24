@@ -5,17 +5,19 @@ export function createHud(o: {
   onMode: (m: Mode) => void; onDive: (down: boolean) => void; onToggle: (grid: boolean) => void; onSound: (on: boolean) => void;
   onErase: (on: boolean) => void; onUndo: () => void; onReset: () => void; onEscape: () => void;
 }) {
-  const btn = (id: string, icon: string, label: string, cls = '', title = '') =>
-    `<button id="${id}" class="${cls}" title="${title}">${icon}<span class="label"> ${label}</span></button>`;
+  // 자리가 모자라면 단축키 → 이름 순으로 줄인다 (index.html 의 .key, .label)
+  const text = (icon: string, label: string, key = '') => `${icon}<span class="label"> ${label}${key && `<span class="key"> (${key})</span>`}</span>`;
+  const btn = (id: string, icon: string, label: string, key = '', cls = '', title = '') =>
+    `<button id="${id}" class="${cls}" title="${title || label + (key && ` (${key})`)}">${text(icon, label, key)}</button>`;
   const bar = document.createElement('div');
   bar.className = 'panel';
   bar.id = 'bar';
   bar.innerHTML = [
-    btn('mIsland', '🏝️', '섬', 'mode on'), btn('mSea', '🌊', '바닷속', 'mode'), '<span class="sep"></span>',
-    btn('dive', '🤿', '잠수 (D)'), '<span class="sep"></span>',
-    btn('undo', '↶', '되돌리기 (Z)', '', '방금 놓거나 지운 것 되돌리기'), btn('erase', '🧹', '지우기 (X)', '', '배치한 타일·생물 지우기'), btn('reset', '⟲', '초기화', '', '처음 상태로'), '<span class="sep"></span>',
-    btn('tGrid', '⌗', '격자 (G)', 'on', '육각 그리드·영역 경계선'), btn('sound', '🔊', '소리 (M)', 'on', '소리 켜기/끄기'),
-    btn('tidy', '👁', '구경 (H)', '', '창을 치우고 섬만 보기'),
+    btn('mIsland', '🏝️', '섬', '', 'mode on'), btn('mSea', '🌊', '바닷속', '', 'mode'), '<span class="sep"></span>',
+    btn('dive', '🤿', '잠수', 'D'), '<span class="sep"></span>',
+    btn('undo', '↶', '되돌리기', 'Z', '', '방금 놓거나 지운 것 되돌리기 (Z)'), btn('erase', '🧹', '지우기', 'X', '', '배치한 타일·생물 지우기 (X)'), btn('reset', '⟲', '초기화', '', '', '처음 상태로'), '<span class="sep"></span>',
+    btn('tGrid', '⌗', '격자', 'G', 'on', '육각 그리드·영역 경계선 (G)'), btn('sound', '🔊', '소리', 'M', 'on', '소리 켜기/끄기 (M)'),
+    btn('tidy', '👁', '구경', 'H', '', '창을 치우고 섬만 보기 (H)'),
   ].join('');
   const msg = document.createElement('div');
   msg.id = 'msg';
@@ -38,7 +40,7 @@ export function createHud(o: {
   const setSound = (on: boolean) => {
     soundOn = on;
     $('sound').classList.toggle('on', on);
-    $('sound').innerHTML = (on ? '🔊' : '🔇') + '<span class="label"> 소리 (M)</span>';
+    $('sound').innerHTML = text(on ? '🔊' : '🔇', '소리', 'M');
     try { localStorage.setItem('hexle.sound', on ? 'on' : 'off'); } catch { /* 무시 */ }
     o.onSound(on);
   };
@@ -54,7 +56,7 @@ export function createHud(o: {
   // 직접 돌려서 물속에 들어가거나 나왔을 때도 단추가 실제와 맞게
   function syncDive(down: boolean) {
     diving = down;
-    $('dive').innerHTML = down ? '🌅<span class="label"> 수면으로 (D)</span>' : '🤿<span class="label"> 잠수 (D)</span>';
+    $('dive').innerHTML = down ? text('🌅', '수면으로', 'D') : text('🤿', '잠수', 'D');
   }
   function setDive(down: boolean) {
     syncDive(down);

@@ -166,6 +166,7 @@ const placement = setupPlacement({
     remember({ op: 'erase', type, kind, x, z } as Past);
     const name = type === 'tile' ? TILE_INFO[kind as Kind].name : ITEM_INFO[kind as ItemKind].name;
     hud.say(`${josa(name, '을', '를')} 지웠어요 · 카드로 돌아갔어요${lostNote()}`);
+    celebrate({ x, z });   // 땅을 지워 호수가 생기기도 한다
     persist();
   },
 });
@@ -195,7 +196,7 @@ function undo() {
   }
   if (done) { overlay.pulse(p.x, p.z, p.type === 'tile'); sound.play('erase'); }
   hud.say(done ? `${name} ${p.op === 'place' ? '놓기' : '지우기'}를 되돌렸어요${lostNote()}` : '그 자리가 바뀌어서 되돌릴 수 없어요', done);
-  showProgress();
+  celebrate(p);
   persist();
 }
 // 섬이 바뀌며 자리를 잃고 카드로 돌아온 것을 안내 문구 뒤에 덧붙인다

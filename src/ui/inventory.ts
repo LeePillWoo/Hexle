@@ -83,7 +83,9 @@ export function createDock(o: { id: string; sections: SectionOpts[]; onChange?: 
           b.onclick = () => sec.select(on ? null : kind);
           return b;
         });
-        while (slots.length < SLOTS || slots.length % 5) slots.push(Object.assign(document.createElement('div'), { className: 'slot' }));
+        // 줄을 채우는 빈 칸, 그 아래 남는 빈 줄(.spare 는 낮은 화면에서 숨겨 빈 칸 때문에 스크롤이 생기지 않는다)
+        const need = Math.ceil(slots.length / 5) * 5;
+        while (slots.length < Math.max(SLOTS, need)) slots.push(Object.assign(document.createElement('div'), { className: slots.length < need ? 'slot' : 'slot spare' }));
         cardsEl.replaceChildren(...slots);
       },
     };

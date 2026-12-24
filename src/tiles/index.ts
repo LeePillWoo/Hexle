@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { key, type Hex } from '../core/hex';
 import { cellsOf, type Cell, type Kind } from './kinds';
 import { vc, vcFlat, type Ctx } from './models';
-import { LAND_CLUSTER, LAND_SINGLE, lakeDecor } from './land';
+import { CLUTTER, LAND_CLUSTER, LAND_SINGLE, lakeDecor } from './land';
 import { SEA_CLUSTER } from './sea';
 import { EXTRA_CLUSTER } from './extras';
 import { emitters } from '../audio/emitters';
@@ -24,7 +24,7 @@ export function decorateAll(cells: Cell[], lakes: Hex[]) {
   gather(ctx.g);
   setHomes([...notes.values()].flatMap(n => n.town?.homes ?? []));
   ctx.g.userData.update = (t: number) => { for (const u of ctx.updates) u(t); };
-  // 확대 단계: 화면에서 아주 작아지는 소품은 멀리서 그리지 않는다. 섬이 단순해 보이고 그만큼 가볍다
+  // 확대 단계: 어느 타일에나 있는 잔 소품(통·상자·울타리·벤치)은 멀리서 그리지 않는다. 선베드·과일 바구니처럼 타일을 알아보게 하는 것은 남긴다
   const small = ctx.g.children.filter(o => o.userData.hideAt);
   ctx.g.userData.zoom = (dist: number) => { for (const o of small) o.visible = dist < o.userData.hideAt; };
   return ctx.g;
@@ -46,7 +46,7 @@ function gather(g: THREE.Group) {
     inst.castShadow = ms[0].castShadow; inst.receiveShadow = ms[0].receiveShadow;
     ms[0].geometry.computeBoundingSphere();
     const r = ms[0].geometry.boundingSphere!.radius * big;
-    if (r < 0.2) inst.userData.hideAt = Math.max(9, r * HIDE);
+    if (CLUTTER.has(ms[0].geometry)) inst.userData.hideAt = Math.max(9, r * HIDE);
     g.remove(...ms);
     g.add(inst);
   }

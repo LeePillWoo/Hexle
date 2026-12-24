@@ -140,6 +140,28 @@ console.log('recovered:', await js(`'fires=' + hexle.fires.length + ' damages=' 
 // 힘 카드는 다른 카드와 함께 저장된다
 console.log('powers saved:', await js(`JSON.stringify(JSON.parse(localStorage.getItem('hexle.save.v1')).inv.powers)`));
 
+// 화면 폭마다: 단추 이름은 940 넘으면 보이고, 바는 한 줄이며 목표 칸과 겹치지 않는다. 빈 칸 때문에 카드 창에 스크롤이 생기지 않는다
+await js(`hexle.invs.island[0].set({ grass: 2 }); hexle.docks.island.el.querySelectorAll('.mtab')[0].click(); 0`);
+for (const [w, h] of [[1920, 1080], [1440, 900], [1341, 800], [1340, 720], [1280, 720], [1111, 720], [1110, 720], [1024, 768], [941, 600], [940, 700], [768, 1024], [390, 844]]) {
+  await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 761 }); await wait(500);
+  const r = await js(`(() => { const box = q => document.querySelector(q).getBoundingClientRect(), bar = box('#bar'), aim = box('#aim'), quiz = box('#quiz'), dock = box('#islandInv'), cards = document.querySelector('#islandInv .cards');
+    const over = (a, b) => a.right > b.left && b.right > a.left && a.bottom > b.top && b.bottom > a.top;
+    return { label: getComputedStyle(document.querySelector('#undo .label')).display !== 'none', barH: Math.round(bar.height), barW: Math.round(bar.width), overlap: over(bar, aim) || over(bar, quiz) || over(quiz, dock) || over(aim, dock), scroll: cards.scrollHeight > cards.clientHeight }; })()`);
+  const wide = w > 940 && await js(`(() => { const d = document.querySelector('#dive'), old = d.innerHTML; d.querySelector('.label').firstChild.data = ' 수면으로'; const h = document.querySelector('#bar').getBoundingClientRect().height; d.innerHTML = old; return h; })()`);   // 가장 긴 이름일 때도 한 줄
+  console.log('layout', w + 'x' + h, r.label === w > 940 && r.barH < 60 && !(wide > 60) && !r.overlap && !r.scroll ? 'ok' : 'BAD', JSON.stringify(r));
+}
+await send('Emulation.clearDeviceMetricsOverride'); await wait(500);
+
+// 예전 저장으로 큰 섬을 열기: 이미 이룬 목표는 건너뛰고 선물은 늘지 않는다 (도감이 없던 저장본, 일부만 적힌 저장본)
+for (const [name, progress] of [['no progress', undefined], ['partial', { goals: ['land5'], gifts: 1 }]]) {
+  await js(`(() => { const s = JSON.parse(localStorage.getItem('hexle.save.v1')); s.progress = ${JSON.stringify(progress)}; for (let q = 0; q < 7; q++) for (let r = 5; r < 9; r++) if (!s.cells.some(c => c.hex.q === q && c.hex.r === r)) s.cells.push({ hex: { q, r }, kind: 'grass' });
+    localStorage.setItem('hexle.save.v1', JSON.stringify(s)); return 0; })()`);
+  await send('Page.reload'); await ready();
+  const r = await js(`(() => { const p = document.querySelector('#aim progress'), at = () => [hexle.progress.gifts, hexle.progress.done.size], a = at(); const goal = document.querySelector('#aim .gname').textContent, bar = p.value / p.max;
+    hexle.setMode('sea'); const sp = document.querySelector('#aim progress'), sea = document.querySelector('#aim .gname').textContent, seaBar = sp.value / sp.max; hexle.setMode('island'); return { cells: hexle.state.cells.length, gifts: a[0], done: a[1], goal, bar, sea, seaBar }; })()`);
+  console.log('old save,', name + ':', r.gifts === (progress?.gifts ?? 0) && r.done >= 5 && r.bar < 1 && r.seaBar < 1 ? 'ok' : 'BAD', JSON.stringify(r));
+}
+
 // 초기화: 확인 창에서 취소하면 그대로, 초기화를 누르면 처음 상태
 await js(`document.getElementById('reset').click(); 0`); await wait(300);
 console.log('modal open:', await js(`!document.getElementById('modal').hidden`));

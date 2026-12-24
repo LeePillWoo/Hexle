@@ -62,7 +62,10 @@ export function mountQuiz(o: { onCorrect: (digits: number) => string; onWrong: (
   aim.id = 'aim';
   aim.innerHTML = `<button class="goal" title="섬 도감 보기"><span class="gname"></span><span class="ghint"></span><progress></progress></button><button class="gift" hidden></button>`;
   document.body.append(el);
-  if (matchMedia('(max-width: 760px)').matches) el.append(aim); else { aim.className = 'panel'; document.body.append(aim); }
+  // 휴대폰에서는 문제 창 안, 넓은 화면에서는 따로. 화면을 돌리거나 창 크기를 바꿔도 맞춘다
+  const narrow = matchMedia('(max-width: 760px)');
+  const dock = () => { aim.className = narrow.matches ? '' : 'panel'; (narrow.matches ? el : document.body).append(aim); };
+  dock(); narrow.addEventListener('change', dock);
   const $ = <T extends Element>(s: string) => (el.querySelector(s) ?? aim.querySelector(s)) as T;
   const q = $<HTMLElement>('.q'), ans = $<HTMLInputElement>('input'), msg = $<HTMLElement>('.qmsg');
   const opSel = $<HTMLSelectElement>('.op'), digSel = $<HTMLSelectElement>('.digits');
