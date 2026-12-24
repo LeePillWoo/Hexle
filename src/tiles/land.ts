@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { centroid, corners, fromWorld, key, mostConnected, neighbors, R, toWorld, type Hex } from '../core/hex';
 import { rng, seedOf } from '../core/noise';
 import { farmInside, heightFast, LAKE_Y, lakeType, roadDist, surfaceAt, volcanoSize } from '../world/terrain';
+import { stag } from '../items/beasts';
+import type { Rig } from '../items/rigs';
 import { buildModel } from '../items/models';
 import { emit } from '../audio/emitters';
 import { barnGeo, eruption, fruitStallGeo, palmGeo as PALM } from './extras';
@@ -74,22 +76,7 @@ const reedGeo = merge(
   ...[0, 2].map(i => paint(new THREE.CylinderGeometry(0.01, 0.01, 0.045, 6).translate(0, 0.21 + i * 0.02, 0).rotateZ((i - 1.5) * 0.15).rotateY(i * 1.7), 0x6b4a2b)),
 );
 const lilyGeo = paint(new THREE.CircleGeometry(0.05, 10, 0.4, 5.6).rotateX(-Math.PI / 2), 0x3f9a3c);
-// 사슴: 몸통·목·머리·다리·꼬리, 수컷은 뿔
-const deerGeo = (antlers: boolean) => merge(
-  paint(new THREE.SphereGeometry(1, 12, 8).scale(0.09, 0.05, 0.045).translate(0, 0.14, 0), 0xa0683a),
-  paint(new THREE.SphereGeometry(1, 10, 6).scale(0.07, 0.03, 0.035).translate(0.01, 0.12, 0), 0xe8d2b0),
-  paint(new THREE.CylinderGeometry(0.018, 0.024, 0.09, 8).rotateZ(-0.6).translate(0.09, 0.2, 0), 0xa0683a),
-  paint(new THREE.SphereGeometry(1, 10, 8).scale(0.04, 0.025, 0.022).translate(0.13, 0.245, 0), 0xa0683a),
-  ...[0.012, -0.012].map(z => paint(new THREE.ConeGeometry(0.008, 0.03, 4).rotateX(z > 0 ? 0.6 : -0.6).translate(0.115, 0.27, z), 0x8a5a33)),
-  ...[[0.06, 0.025], [0.06, -0.025], [-0.06, 0.025], [-0.06, -0.025]].map(([x, z]) =>
-    paint(new THREE.CylinderGeometry(0.007, 0.006, 0.11, 5).translate(x, 0.055, z), 0x7a5030)),
-  paint(new THREE.SphereGeometry(0.012, 6, 4).translate(-0.09, 0.16, 0), 0xf2ead8),
-  ...(antlers ? [0.012, -0.012].flatMap(z => [
-    paint(new THREE.CylinderGeometry(0.003, 0.004, 0.06, 4).rotateX(z > 0 ? 0.4 : -0.4).translate(0.12, 0.29, z * 1.5), 0x6b5032),
-    paint(new THREE.CylinderGeometry(0.003, 0.003, 0.03, 4).rotateZ(0.8).translate(0.135, 0.3, z * 2), 0x6b5032),
-  ]) : []),
-);
-const DEER = [deerGeo(true), deerGeo(false)];
+const DEER = [stag(), stag({ antlers: 0 })];   // 수컷과 암컷
 const pondMat = new THREE.MeshStandardMaterial({ color: 0x2aa596, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.85 });
 const cabbageGeo = withShade(cut(merge(
   paint(new THREE.IcosahedronGeometry(0.05, 1).translate(0, 0.04, 0), 0x6fb04a),
@@ -568,7 +555,7 @@ export function lakeDecor(ctx: Ctx, lakes: Hex[]) {
       const k = Math.sin(t * 0.8 + ph), v = Math.cos(t * 0.8 + ph), dir = v >= 0 ? 1 : -1;
       slider.position.set(c.x + dx * 0.55 * k, LAKE_Y, c.z + dz * 0.55 * k);
       slider.rotation.y = Math.atan2(-dz * dir, dx * dir);
-      watcher.rotation.z = Math.sin(t * 3 + ph) * 0.08;   // 뒤뚱뒤뚱
+      (watcher.userData.rig as Rig).pose({ t, phase: ph, go: 0.5, step: t * 3, eat: 0, air: 0 });   // 제자리에서 뒤뚱뒤뚱
     });
   }
 }

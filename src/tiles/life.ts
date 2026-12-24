@@ -207,10 +207,24 @@ function kitFor(site: Site, g: THREE.Group) {
       return out;
     },
     person(init: FolkInit) { folk.push(init); return folk.length - 1; },
-    animal(kind: ItemKind, s = VILLAGE_ANIMAL) { const o = buildModel(kind); o.scale.setScalar(s); g.add(o); return o; },
+    // 따로 움직임을 정하지 않은 동물도 자리가 옮겨진 만큼 걷거나 헤엄친다
+    animal(kind: ItemKind, s = VILLAGE_ANIMAL) {
+      const o = buildModel(kind), rig = o.userData.rig as Rig | undefined; o.scale.setScalar(s); g.add(o);
+      if (rig) {
+        const ph = updates.length * 1.7; let lx = NaN, lz = 0, go = 0, step = 0;
+        updates.push((t, dt) => {
+          if (o.userData.led) return;
+          const d = Number.isNaN(lx) ? 0 : Math.hypot(o.position.x - lx, o.position.z - lz);
+          lx = o.position.x; lz = o.position.z; go += (Math.min(1, d / Math.max(dt, 0.001) / 0.05) - go) * Math.min(1, dt * 4); step += d / (rig.stride * s) * Math.PI * 2;
+          rig.pose({ t, phase: ph, go, step, eat: 0, air: 0, lie: !!o.userData.lie });
+        });
+      }
+      return o;
+    },
     // 동물이 (x, z) 둘레를 천천히 돌며 이따금 멈춘다
     wander(o: THREE.Object3D, x: number, z: number, r: number, speed: number, opts: { hop?: number; y?: (x: number, z: number) => number; peck?: boolean; side?: boolean } = {}) {
       const ph = rnd() * 6, rig = o.userData.rig as Rig | undefined;
+      o.userData.led = true;
       let lx = NaN, lz = 0, step = 0, go = 0, face = ph;
       updates.push((t, dt) => {
         const pace = t * speed + Math.sin(t * 0.3 + ph) * 1.2 + ph, a = pace / Math.max(r, 0.05);
@@ -766,7 +780,7 @@ function campScene(k: Kit) {
     const pile = { x: crate.x + 0.05, z: crate.z - 0.18 };
     k.put(logPile, pile.x, pile.z, 0.4);
   }
-  if (LOD.animals) { const dog = k.animal('dog'); dog.position.set(fire.x + 0.05, heightFast(fire.x + 0.05, fire.z - 0.3), fire.z - 0.3); dog.rotation.set(0, faceX(0, 1), 0); dog.scale.y *= 0.6; }
+  if (LOD.animals) { const dog = k.animal('dog'); dog.position.set(fire.x + 0.05, heightFast(fire.x + 0.05, fire.z - 0.3), fire.z - 0.3); dog.rotation.set(0, faceX(0, 1), 0); dog.userData.lie = true; }
 }
 
 // 초원: 양 떼와 지팡이 든 목동, 연 날리는 아이, 담요 위 소풍, 산책하는 사람들

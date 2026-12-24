@@ -71,7 +71,7 @@ export function updateItem(it: Item, t: number, dist = Infinity) {
   else if (info.medium === 'land') for (const s of shocks) if (s.kind === 'bolt' && s.age < 2.5 && Math.hypot(s.x - x, s.z - z) < s.r) y += Math.abs(Math.sin(t * 9 + it.phase)) * 0.1 * (1 - s.age / 2.5);
   o.position.set(x, y, z);
   const size = TRUE_SIZE[it.kind];
-  if (size) o.scale.setScalar(size + (1 - size) * ss(8, 13, dist));
+  if (size) o.scale.setScalar(size + (1 - size) * ss(4, 12, dist));
   if (rig && dist < 30) { const still = it.r > 0 ? go : 0; rig.pose({ t, phase: it.phase, go: still, step: a * it.r / (rig.stride * (size ? o.scale.x : 1)) * Math.PI * 2, eat: rig.grazes ? 1 - ss(0.12, 0.45, still) : 0, air }); }
   if (it.r > 0) o.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a)) + (info.side ? Math.PI / 2 : 0);   // 진행 방향(원의 접선)
   if (info.pulse) { const p = 1 + Math.sin(t * 2 + it.phase) * 0.12; o.scale.set(p, 2 - p, p); }

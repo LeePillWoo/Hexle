@@ -1,37 +1,19 @@
 // 관절이 있는 동물: 부위마다 뼈 하나, 메시는 한 덩어리(SkinnedMesh)라 드로우콜은 전과 같다. 앞이 +x.
 // 걷기·풀 뜯기·헤엄은 pose 가 뼈를 돌려서 만든다. 모양은 각진 면으로 두고 종류마다 특징 하나를 크게 한다
+// 땅 동물은 beasts.ts, 새는 birds.ts, 물 동물은 swimmers.ts, 뼈와 부품 도구는 rigkit.ts 에 있다
 import * as THREE from 'three';
 import { merge, vcFlat } from '../tiles/models';
 import { body, faceted, plate, post, type V3 } from '../tiles/shape';
+import { BEASTS } from './beasts';
+import { BIRDS } from './birds';
 import type { ItemKind } from './kinds';
-
-// go: 움직이는 정도(0 멈춤 ~ 1), step: 걸음 위상, eat: 고개 숙인 정도(0~1), air: 물 위로 뛰어오른 정도(0~1)
-export type Motion = { t: number; phase: number; go: number; step: number; eat: number; air: number };
-type Def = { bones: { at: V3; parent?: number }[]; geo: () => THREE.BufferGeometry; pose: (b: THREE.Bone[], m: Motion) => void; stride: number; grazes?: boolean };
-
-// 부위 전체를 뼈 하나에 붙이기 / 앞뒤로 긴 몸을 등뼈 따라 나눠 붙이기 (stops: 뼈마다 x 자리, 앞에서 뒤로)
-function on(bone: number, ...gs: THREE.BufferGeometry[]) {
-  return gs.map(g => { const n = g.attributes.position.count, i = new Uint16Array(n * 4), w = new Float32Array(n * 4); for (let k = 0; k < n; k++) { i[k * 4] = bone; w[k * 4] = 1; } g.setAttribute('skinIndex', new THREE.BufferAttribute(i, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4)); return g; });
-}
-function along(stops: [number, number][], g: THREE.BufferGeometry) {
-  const p = g.attributes.position, idx = new Uint16Array(p.count * 4), w = new Float32Array(p.count * 4);
-  for (let k = 0; k < p.count; k++) {
-    const x = p.getX(k); let j = 0;
-    while (j < stops.length - 2 && x < stops[j + 1][1]) j++;
-    const f = Math.min(1, Math.max(0, (stops[j][1] - x) / (stops[j][1] - stops[j + 1][1])));
-    idx[k * 4] = stops[j][0]; idx[k * 4 + 1] = stops[j + 1][0]; w[k * 4] = 1 - f; w[k * 4 + 1] = f;
-  }
-  g.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
-  return g;
-}
-const cube = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => faceted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
-const both = (f: (s: 1 | -1) => THREE.BufferGeometry[]) => [...f(1), ...f(-1)];
-
-// 네 다리 걸음: 대각선으로 마주 본 다리가 함께 나간다. b 는 앞왼·앞오·뒤왼·뒤오
-function trot(b: THREE.Bone[], m: Motion, swing: number) { const s = Math.sin(m.step) * swing * m.go; b[0].rotation.z = b[3].rotation.z = s; b[1].rotation.z = b[2].rotation.z = -s; }
+import { along, both, cube, on, trot, type Def, type Motion } from './rigkit';
+import { SWIMMERS } from './swimmers';
+export type { Motion } from './rigkit';
 
 const WOOL = (n: THREE.Vector3) => n.y > 0.35 ? 0xfaf7f0 : n.y > -0.35 ? 0xece6da : 0xcfc6b6;
 const DEFS: Partial<Record<ItemKind, Def>> = {
+  ...BEASTS, ...BIRDS, ...SWIMMERS,
   // 양: 검은 얼굴과 다리에 커다란 각진 털 뭉치. 멀리서도 흰 덩어리와 까만 얼굴로 알아본다
   sheep: {
     stride: 0.17, grazes: true,
@@ -56,7 +38,7 @@ const DEFS: Partial<Record<ItemKind, Def>> = {
       const chew = m.eat * Math.sin(m.t * 5 + m.phase) * 0.07;
       b[1].rotation.z = -1.12 * m.eat + chew + Math.sin(m.step * 2) * 0.05 * m.go; b[1].rotation.y = (1 - m.eat) * (1 - m.go) * Math.sin(m.t * 0.7 + m.phase) * 0.5;
       b[1].position.set(0.095 + 0.03 * m.eat, 0.185 - 0.062 * m.eat, 0);
-      b[0].rotation.z = -0.07 * m.eat; b[0].position.y = Math.abs(Math.sin(m.step)) * 0.006 * m.go;
+      b[0].rotation.z = -0.07 * m.eat; b[0].position.y = -0.095 * (1 - Math.cos(Math.sin(m.step) * 0.5 * m.go));
     },
   },
   // 돌고래: 둥근 이마에서 꺾여 나온 주둥이, 뒤로 휜 등지느러미, 옆으로 펼친 꼬리. 등은 짙고 배는 희다

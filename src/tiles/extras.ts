@@ -5,6 +5,7 @@ import { centroid, mostConnected, toWorld, type Hex } from '../core/hex';
 import { rng, seedOf } from '../core/noise';
 import { heightFast } from '../world/terrain';
 import { emit } from '../audio/emitters';
+import { stag } from '../items/beasts';
 import type { Kind } from './kinds';
 import { batch, glowMat, inHex, lumpy, merge, paint, placed, prism, puffs, slope, smokeTex, vcFlat, type Ctx } from './models';
 
@@ -146,21 +147,11 @@ const santaHouse = (roof: number, wall: number) => ({
 const SANTA = santaHouse(0xc0302a, 0x8a4a32), WORKSHOP = santaHouse(0x2f7a3a, 0x9a5a3a);
 const reindeerGeo = (rudolph: boolean) => ({
   solid: merge(
-    paint(new THREE.SphereGeometry(1, 10, 8).scale(0.09, 0.05, 0.045).translate(0, 0.14, 0), 0x8a5a3a),
-    paint(new THREE.SphereGeometry(1, 8, 6).scale(0.06, 0.03, 0.035).translate(0.01, 0.12, 0), 0xe8d8c0),
-    paint(new THREE.CylinderGeometry(0.018, 0.024, 0.09, 7).rotateZ(-0.6).translate(0.09, 0.2, 0), 0x8a5a3a),
-    paint(new THREE.SphereGeometry(1, 8, 6).scale(0.04, 0.025, 0.024).translate(0.13, 0.245, 0), 0x8a5a3a),
-    ...[[0.06, 0.025], [0.06, -0.025], [-0.06, 0.025], [-0.06, -0.025]].map(([x, z]) => cyl(0.007, 0.006, 0.11, x, 0.055, z, 0x6a4028, 5)),
-    ...[0.014, -0.014].flatMap(z => [
-      paint(new THREE.CylinderGeometry(0.004, 0.005, 0.09, 4).rotateX(z > 0 ? 0.5 : -0.5).translate(0.115, 0.31, z * 2), 0xd8c8a0),
-      paint(new THREE.CylinderGeometry(0.003, 0.004, 0.04, 4).rotateZ(0.9).translate(0.135, 0.33, z * 2.6), 0xd8c8a0),
-      paint(new THREE.CylinderGeometry(0.003, 0.004, 0.035, 4).rotateZ(-0.7).translate(0.1, 0.34, z * 3), 0xd8c8a0)]),
+    stag({ top: 0x9a6a46, side: 0x8a5a3a, pale: 0xe8d8c0, ear: 0x7a4e32, horn: 0xd8c8a0, leg: 0x6a4028, antlers: 1.12, spots: false, nose: !rudolph }),
     paint(new THREE.TorusGeometry(0.03, 0.008, 4, 10).rotateY(Math.PI / 2).rotateZ(0.6).translate(0.08, 0.2, 0), 0xc0302a),
     sph(0.01, 0.1, 0.17, 0, GOLD, 5),
-    sph(0.005, 0.15, 0.255, 0.018, 0x1a1a1a, 4), sph(0.005, 0.15, 0.255, -0.018, 0x1a1a1a, 4),
-    ...(rudolph ? [] : [sph(0.011, 0.172, 0.24, 0, 0x2a1a10, 5)]),
   ),
-  glow: rudolph ? sph(0.016, 0.172, 0.24, 0, 0xff2a1a, 8) : null,
+  glow: rudolph ? sph(0.014, 0.176, 0.243, 0, 0xff2a1a, 8) : null,
 });
 const RUDOLPH = reindeerGeo(true), REINDEER = reindeerGeo(false);
 const sleighGeo = merge(
