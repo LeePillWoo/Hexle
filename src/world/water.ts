@@ -44,20 +44,25 @@ function createSurface(sunDir: THREE.Vector3, reflection: number) {
       float s = landS(worldPosition.xz);`)
     .replace('vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;', `
       float shallow = 1.0 - smoothstep(0.0, 3.0, depth);
-      vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * mix(waterColor, vec3(0.04, 0.5, 0.66), shallow) * 1.6;
+      vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * mix(waterColor, vec3(0.04, 0.5, 0.66), shallow) * 1.6 * day;
       reflectance *= 1.0 - shallow * 0.5;`)
     .replace('vec3 outgoingLight = albedo;', `
       float n = noise.x;
       // 물가 거품: 해안선에 붙은 또렷한 흰 띠 + 살짝 떨어진 두 번째 줄
-      float fn = fbm(worldPosition.xz * 4.0 + time * 0.15);
-      float foam = 1.0 - smoothstep(0.1, 0.16, depth + (fn - 0.5) * 0.08);
-      foam += (1.0 - smoothstep(0.03, 0.06, abs(depth - 0.26 - sin(time * 0.8 + s * 3.0) * 0.04))) * smoothstep(0.45, 0.6, fn) * 0.8;
+      float foam = 0.0;
+      if (depth < 0.42) {   // 물가에서만 계산한다
+        float fn = fbm(worldPosition.xz * 4.0 + time * 0.15);
+        foam = 1.0 - smoothstep(0.1, 0.16, depth + (fn - 0.5) * 0.08);
+        foam += (1.0 - smoothstep(0.03, 0.06, abs(depth - 0.26 - sin(time * 0.8 + s * 3.0) * 0.04))) * smoothstep(0.45, 0.6, fn) * 0.8;
+      }
       // 해안으로 밀려오는 잔파도: 해안 거리 s 를 따라 띠가 안쪽으로 이동, 노이즈로 끊어진다
-      float ph = fract(s * 0.9 + time * 0.22);
-      float band = smoothstep(0.82, 0.96, ph) * (1.0 - smoothstep(0.96, 1.0, ph));
-      band *= smoothstep(1.8, 0.4, s) * smoothstep(0.0, 0.2, s) * smoothstep(0.35, 0.6, fbm(worldPosition.xz * 2.0 + time * 0.2));
-      foam = clamp(foam + band * 0.7, 0.0, 1.0);
-      vec3 outgoingLight = mix(albedo, vec3(0.97), foam * 0.9);
+      if (s < 1.8) {
+        float ph = fract(s * 0.9 + time * 0.22);
+        float band = smoothstep(0.82, 0.96, ph) * (1.0 - smoothstep(0.96, 1.0, ph));
+        if (band > 0.0) foam += band * smoothstep(1.8, 0.4, s) * smoothstep(0.0, 0.2, s) * smoothstep(0.35, 0.6, fbm(worldPosition.xz * 2.0 + time * 0.2)) * 0.7;
+      }
+      foam = clamp(foam, 0.0, 1.0);
+      vec3 outgoingLight = mix(albedo, vec3(0.97) * day, foam * 0.9);
       // 투명도: 얕으면 바닥이 훤히 비치고, 깊거나 비스듬히 보면 불투명·반사
       float a = clamp((1.0 - exp(-depth * 0.4)) * 1.08, 0.0, 1.0);
       a = max(max(a, reflectance), max(min(1.0, dot(specularLight, vec3(0.33))), foam * 0.9));`)
@@ -81,7 +86,7 @@ const underside = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math
       float c = caustics(vW.xz * 0.8, time);
       vec3 sky = vec3(0.7, 0.88, 1.0) * (1.0 + c * 0.6);
       vec3 mirror = vec3(0.03, 0.26, 0.34) * (0.8 + c * 0.5);
-      vec3 col = mix(mirror, sky, win);
+      vec3 col = mix(mirror, sky, win) * day;
       gl_FragColor = vec4(col, 0.92);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -124,7 +129,7 @@ const lake = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, 2 * HALF).rotateX(
         ice += pow(max(0.0, 1.0 - abs(normalize(cameraPosition - vW).y)), 3.0) * 0.15;
         col = ice; a = 0.94;
       }
-      gl_FragColor = vec4(col, a);
+      gl_FragColor = vec4(col * day, a);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,

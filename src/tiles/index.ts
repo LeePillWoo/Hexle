@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { key, type Hex } from '../core/hex';
 import { cellsOf, type Cell, type Kind } from './kinds';
-import type { Ctx } from './models';
+import { vc, vcFlat, type Ctx } from './models';
 import { LAND_CLUSTER, LAND_SINGLE, lakeDecor } from './land';
 import { SEA_CLUSTER } from './sea';
 import { EXTRA_CLUSTER } from './extras';
 import { emitters } from '../audio/emitters';
 import { notes, sites } from './life';
+import { setHomes } from '../world/powers';
 
 export { lighthouse } from './land';
 
@@ -20,8 +21,35 @@ export function decorateAll(cells: Cell[], lakes: Hex[]) {
   for (const map of [LAND_CLUSTER, SEA_CLUSTER, EXTRA_CLUSTER]) for (const [kind, fn] of Object.entries(map)) for (const comp of cellsOf(cells, kind as Kind)) fn!(ctx, comp);
   for (const c of cells) LAND_SINGLE[c.kind]?.(ctx, c.hex);
   lakeDecor(ctx, lakes);
+  gather(ctx.g);
+  setHomes([...notes.values()].flatMap(n => n.town?.homes ?? []));
   ctx.g.userData.update = (t: number) => { for (const u of ctx.updates) u(t); };
+  // 확대 단계: 화면에서 아주 작아지는 소품은 멀리서 그리지 않는다. 섬이 단순해 보이고 그만큼 가볍다
+  const small = ctx.g.children.filter(o => o.userData.hideAt);
+  ctx.g.userData.zoom = (dist: number) => { for (const o of small) o.visible = dist < o.userData.hideAt; };
   return ctx.g;
+}
+
+// 하나씩 놓은 같은 모양(집·울타리·통…)을 인스턴스 하나로 모은다. 드로우콜이 수백에서 수십으로 준다.
+// 움직이는 것은 Group 안에 있거나 다른 재질이라 여기 걸리지 않는다. 모인 자리는 userData.inst 에 적어 집 색(그을음)을 바꿀 때 쓴다
+const HIDE = 130;   // 반지름의 이 배보다 멀면 화면에서 15픽셀 남짓
+function gather(g: THREE.Group) {
+  const groups = new Map<string, THREE.Mesh[]>();
+  for (const o of g.children) if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && (o.material === vc || o.material === vcFlat)) {
+    const id = o.geometry.uuid + (o.material === vc ? 'v' : 'f') + (o.castShadow ? 's' : '');
+    groups.set(id, [...(groups.get(id) ?? []), o]);
+  }
+  for (const ms of groups.values()) {
+    const inst = new THREE.InstancedMesh(ms[0].geometry, ms[0].material, ms.length), white = new THREE.Color(0xffffff);
+    let big = 0;
+    ms.forEach((m, i) => { m.updateMatrix(); inst.setMatrixAt(i, m.matrix); inst.setColorAt(i, white); big = Math.max(big, m.scale.x); m.userData.inst = { inst, i }; });
+    inst.castShadow = ms[0].castShadow; inst.receiveShadow = ms[0].receiveShadow;
+    ms[0].geometry.computeBoundingSphere();
+    const r = ms[0].geometry.boundingSphere!.radius * big;
+    if (r < 0.2) inst.userData.hideAt = Math.max(9, r * HIDE);
+    g.remove(...ms);
+    g.add(inst);
+  }
 }
 
 // 장식을 갈아끼울 때 개별 자원 해제 (공유 지오메트리·재질은 그대로)

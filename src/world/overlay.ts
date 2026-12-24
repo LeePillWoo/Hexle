@@ -70,5 +70,28 @@ export function createOverlay() {
     hoverMesh.material = ok ? okMat : badMat;
   }
 
-  return { group, grid, edge, seaEdge, cands, rebuild, hover };
+  // 놓은 자리에서 고리가 한 번 퍼진다 (타일은 육각, 아이템은 원)
+  const pulses = [6, 32].map(seg => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, seg).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }));
+    m.renderOrder = 12; m.visible = false; m.userData.age = 0;
+    group.add(m);
+    return m;
+  });
+  function pulse(x: number, z: number, tile: boolean, color = 0xfff2c2) {
+    const m = pulses[tile ? 0 : 1], s = surf(x, z);
+    m.position.set(s.x, s.y + 0.02, s.z);
+    m.userData.age = 0; m.userData.size = tile ? 1.15 : 0.4;
+    (m.material as THREE.MeshBasicMaterial).color.set(color);
+    m.visible = true;
+  }
+  function update(dt: number) {
+    for (const m of pulses) if (m.visible) {
+      const k = (m.userData.age += Math.min(dt, 0.05)) / 0.6;
+      if (k >= 1) { m.visible = false; continue; }
+      m.scale.setScalar(m.userData.size * (0.55 + 0.75 * (1 - (1 - k) ** 3)));
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+    }
+  }
+
+  return { group, grid, edge, seaEdge, cands, rebuild, hover, pulse, update };
 }

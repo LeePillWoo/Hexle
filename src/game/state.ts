@@ -1,11 +1,12 @@
 // 섬 상태: 칸(육지·바닷속 타일)과 아이템. 칸이 바뀌면 지형·장식·오버레이를 다시 만든다
 import * as THREE from 'three';
-import { key, neighbors, toWorld, type Hex } from '../core/hex';
+import { clusters, key, neighbors, toWorld, type Hex } from '../core/hex';
 import { HALF, lakeType, setLand, surfaceAt } from '../world/terrain';
 import { decorateAll, disposeDecor } from '../tiles/index';
 import { isSeaKind, TILE_INFO, type Cell, type Kind } from '../tiles/kinds';
 import { canPlace, createItem, fitRadius, updateItem, type Item } from '../items/index';
 import type { ItemKind } from '../items/kinds';
+import type { World } from './goals';
 
 export const LIGHTHOUSE = { x: 9, z: -6, r: 0.3 };
 const INITIAL: Cell[] = [
@@ -31,13 +32,13 @@ export function refresh(gift = true) {
   decor.add(decorateAll(cells, lakes));
   for (const it of [...items]) {
     if (canPlace(it.kind, it.x, it.z)) fitRadius(it);
-    else { removeItem(it); lost.items.push(it.kind); }
+    else { removeItem(it); if (!it.gift) lost.items.push(it.kind); }   // 호수가 데려온 잉어는 호수와 함께 사라진다
   }
   // 새로 생긴 호수(기존 호수와 닿지 않는 새 호수 칸 묶음)에는 예시 잉어 한 마리
   const fresh = lakes.filter(h => !lakeSet.has(key(h)) && lakeType.get(key(h)) !== 'ice');   // 빙판엔 물고기 없음
   if (gift && fresh.length && !fresh.some(h => neighbors(h).some(n => lakeSet.has(key(n))))) {
     const c = toWorld(fresh[0]);
-    if (canPlace('fish', c.x, c.z)) addItem('fish', c.x, c.z);
+    if (canPlace('fish', c.x, c.z)) addItem('fish', c.x, c.z).gift = true;
   }
   lakeSet = newLakes;
   onRebuilt(cells, lost);
@@ -60,6 +61,8 @@ export function nearestItem(x: number, z: number, within: number) {
   for (const it of items) { const d = Math.hypot(it.obj.position.x - x, it.obj.position.z - z); if (d < bd) { bd = d; best = it; } }
   return best;
 }
+// 도감 판정에 쓰는 섬 요약
+export const world = (): World => ({ cells, items, lakes: clusters([...lakeSet].map(k => { const [q, r] = k.split(',').map(Number); return { q, r }; })).map(c => lakeType.get(key(c[0])) ?? 'water') });
 export const cellAt = (hex: Hex) => cells.find(c => key(c.hex) === key(hex));
 export function placeTile(hex: Hex, kind: Kind) { cells.push({ hex, kind }); refresh(); }
 export function removeTile(hex: Hex) {
@@ -93,7 +96,7 @@ export function restore(newCells: Cell[], newItems: { kind: ItemKind; x: number;
   refresh(false);
 }
 
-export function update(t: number) {
-  for (const o of decor.children) o.userData.update?.(t);
+export function update(t: number, dist = 0) {
+  for (const o of decor.children) { o.userData.update?.(t); o.userData.zoom?.(dist); }
   for (const it of items) updateItem(it, t);
 }

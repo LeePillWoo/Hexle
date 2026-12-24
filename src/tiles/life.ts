@@ -5,16 +5,20 @@
 //  새 타일을 추가하면 SCENES 에 그 장소의 생활 장면을 같이 만든다.
 import * as THREE from 'three';
 import { centroid, fromWorld, key, mostConnected, neighbors, toWorld, type Hex } from '../core/hex';
-import { rng, seedOf } from '../core/noise';
+import { rng, seedOf, ss } from '../core/noise';
 import { heightFast, roadDist, surfaceAt, volcanoSize } from '../world/terrain';
 import { buildModel, makeSchool } from '../items/models';
 import type { ItemKind } from '../items/kinds';
-import { bubbleTex, glowMat, inHex, merge, paint, puffs, slope, smokeTex, vc, vcFlat } from './models';
+import { clock, isNight } from '../world/clock';
+import { damages, douse, fires, flood, floodPhase, rainAt, shocks, waterAt, type Damage, type Shock } from '../world/powers';
+import { bubbleTex, glowMat, inHex, merge, paint, puffs, slope, smokeTex, vc, vcFlat, type Ctx } from './models';
 import { isSeaKind, type Kind } from './kinds';
 
 // 카메라가 바라보는 곳·거리·물속 여부 (main 이 매 프레임 채운다)
 export const view = { target: new THREE.Vector3(), dist: Infinity, under: false };
-const SHOW_DIST = 7;   // 이보다 가까이 확대했을 때만
+// 확대 단계: 이 거리 안으로 들어오면 장면을 만들고, 주민은 FULL 까지 오는 동안 서서히 나타난다. 만들고 지우기를 되풀이하지 않게 지우는 거리는 조금 더 멀다
+const SHOW_DIST = 11, DROP_DIST = 12.5, FULL_DIST = 8.5, PROP_DIST = 9.5;
+let reveal = 1;
 
 const mq = (q: string) => typeof matchMedia !== 'undefined' && matchMedia(q).matches;
 export const TIER = mq('(max-width: 760px)') ? 'mobile' : mq('(pointer: coarse)') ? 'tablet' : 'pc';
@@ -28,8 +32,8 @@ const count = (pc: number) => Math.max(1, Math.round(pc * LOD.share));
 
 // ── 장소 기록 (decorateAll 이 채우고 비운다) ──
 type P = { x: number; z: number };
-export type Home = { x: number; z: number; face: number; s: number; tall: boolean };
-export type SpotKind = 'door' | 'stand' | 'well' | 'stall' | 'bench' | 'stroll';
+export type Home = { x: number; z: number; face: number; s: number; tall: boolean; obj?: THREE.Object3D };
+export type SpotKind = 'door' | 'stand' | 'well' | 'stall' | 'bench' | 'stroll' | 'job' | 'vend';
 export type Town = { well?: Hex; homes: Home[]; spots: Spot[]; stalls: { x: number; z: number; face: number }[] };
 // 장식이 남기는 자리 메모: 묶음 첫 칸 key → 그 장소 생활에 필요한 자리
 export type Note = { town?: Town; trees?: P[]; stand?: P; barn?: P; fire?: P; tent?: P; crate?: P; keep?: P; tower?: P };
@@ -53,6 +57,19 @@ export const benchGeo = merge(
   ...[-0.08, 0.08].map(x => box(0.02, 0.07, 0.1, x, 0.035, 0, 0x7a5432)),
   ...[-0.11, 0.11].map(z => box(0.2, 0.015, 0.04, 0, 0.045, z, 0x9a7048)),
 );
+const nightMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+// 밤이 되면 켜지는 집 창문. 멀리서도 보이게 장식과 함께 만든다. 자정이 지나면 하나둘 꺼진다
+export function nightWindows(ctx: Ctx, homes: Home[]) {
+  const make = (list: Home[], geo: THREE.BufferGeometry) => {
+    if (!list.length) return;
+    const m = new THREE.InstancedMesh(geo, nightMat, list.length);
+    list.forEach((h, i) => m.setMatrixAt(i, new THREE.Matrix4().makeRotationY(h.face).scale(new THREE.Vector3(h.s * 1.035, h.s, h.s * 1.05)).setPosition(h.x, heightFast(h.x, h.z) - 0.01, h.z)));
+    m.visible = false;
+    ctx.g.add(m);
+    ctx.updates.push(() => { m.visible = clock.night > 0.25; const h = clock.hour; m.count = Math.ceil(list.length * (h < 6 ? 0.2 : h > 22 ? 0.6 : 1)); });
+  };
+  make(homes, windowsGlow); make(homes.filter(h => h.tall), upperGlow);
+}
 export const TALL = 0.14;   // 2층 집이 단층보다 높은 만큼
 // 사람 부위: 몸통·머리·머리카락·모자류·앞치마·등짐은 사람 기준 자리에, 팔다리·손에 든 것은 축(어깨·엉덩이·손)이 원점. 앞이 +z
 const BODY = {
@@ -148,30 +165,36 @@ const BENCH = 0.6;             // 길가 벤치: 주민 키에 맞춘 크기 (�
 const faceX = (dx: number, dz: number) => Math.atan2(-dz, dx);   // 동물 모델은 +x 가 앞
 
 // ── 사람 ──
-export type Act = 'walk' | 'idle' | 'sit' | 'bench' | 'work' | 'pick' | 'kneel' | 'lie' | 'swim' | 'wave' | 'photo' | 'water' | 'fish' | 'throw' | 'strum' | 'spar' | 'roast';
+export type Act = 'walk' | 'idle' | 'sit' | 'bench' | 'work' | 'pick' | 'kneel' | 'lie' | 'swim' | 'wave' | 'photo' | 'water' | 'fish' | 'throw' | 'strum' | 'spar' | 'roast' | 'vend' | 'cower' | 'cheer' | 'splash';
 // 갈 곳: 도착하면 act 를 dur 초 동안 한다. tool 이 null 이면 들고 있던 것을 내려놓는다. y 가 있으면 그 높이(물속)
-export type Spot = { x: number; z: number; y?: number; hub?: Hex; kind?: SpotKind; face?: number; act?: Act; tool?: Tool | null; dur?: [number, number]; busy?: boolean };
+export type Spot = { x: number; z: number; y?: number; hub?: Hex; kind?: SpotKind; face?: number; act?: Act; tool?: Tool | null; dur?: [number, number]; busy?: boolean; doing?: string; way?: string };   // doing: 가서 하는 일, way: 가는 동안 보여 줄 말
 const SEAT: Act[] = ['sit', 'bench', 'lie', 'fish', 'strum', 'roast'];
 type Folk = {
   role: 'adult' | 'child' | 'elder' | 'vendor'; x: number; y: number; z: number; ry: number; size: number; speed: number; step: number;
   at: Spot; path: P[]; wait: number; act: Act; inside: boolean; talk: boolean; chat: number; tool: Tool | null;
   hat: 0 | 1 | 2 | 3; back: 0 | 1 | 2; apron: boolean; leader?: Folk; pool: Spot[]; loop?: boolean; legs: number; armL: number; armR: number; phase: number;
+  name: string; doing: string; seen: number; rush: number;   // doing: 지금 하는 일(누르면 알려 준다), seen: 마지막으로 반응한 사건, rush: 뛰는 배수
+  door?: Spot; roof?: P & { y: number }; job?: 'field' | 'water' | 'craft' | 'vend'; stall?: Spot; duty?: { fire?: P; fix?: Damage; got?: boolean }; perch?: number;   // perch: 지붕 위 높이
 };
-type FolkInit = { at: Spot; pool?: Spot[]; role?: Folk['role']; look?: Look; tool?: Tool; speed?: number; loop?: boolean; leader?: number };
+const WAY: Record<string, string> = { door: '집에 들르러 가는 중', stand: '마당으로 가는 중', well: '우물에 가는 중', stall: '장 보러 가는 중', bench: '쉬러 가는 중', stroll: '산책하는 중' };
+const chatting = (n: string) => `${n}${(n.charCodeAt(n.length - 1) - 0xac00) % 28 ? '과' : '와'} 이야기하는 중`;
+const NAMES = ['하늘', '바다', '도윤', '서아', '이안', '지우', '하준', '유나', '민서', '시우', '다온', '라온', '가온', '새봄', '은별', '한결', '보리', '마루', '나래', '소율', '태오', '아라', '단비', '솔이'];
+type FolkInit = { at: Spot; pool?: Spot[]; role?: Folk['role']; look?: Look; tool?: Tool; speed?: number; loop?: boolean; leader?: number; home?: number };
 // 장면이 바꿀 수 있는 걸음 규칙 (마을은 길을 따라 걷고 집에 들어간다)
-type Rules = { route?: (f: Folk, to: Spot) => P[]; choose?: (f: Folk) => Spot | undefined; arrive?: (f: Folk) => void; chat?: boolean };
+type Rules = { route?: (f: Folk, to: Spot) => P[]; choose?: (f: Folk) => Spot | undefined; arrive?: (f: Folk) => void; chat?: boolean;
+  stay?: (f: Folk) => boolean; react?: (f: Folk, s: Shock) => boolean; tick?: (folk: Folk[], t: number, dt: number) => void; ready?: (folk: Folk[]) => void };
 
 // ── 장면 도구 상자 ──
 type Kit = ReturnType<typeof kitFor>;
 function kitFor(site: Site, g: THREE.Group) {
   const rnd = rng(seedOf(site.comp[0]) + 131), comp = site.comp, inComp = new Set(comp.map(key));
   const solid: THREE.BufferGeometry[] = [], glow: THREE.BufferGeometry[] = [], updates: ((t: number, dt: number) => void)[] = [];
-  const folk: FolkInit[] = [], rules: Rules = {};
+  const folk: FolkInit[] = [], rules: Rules = {}, night: THREE.BufferGeometry[] = [];   // night: 어두워지면 켜지는 불빛
   const pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
   const matAt = (x: number, z: number, rotY = 0, s = 1, y = heightFast(x, z)) =>
     new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), new THREE.Vector3(s, s, s));
   const k = {
-    site, g, rnd, comp, inComp, solid, glow, updates, folk, rules, pick,
+    site, g, rnd, comp, inComp, solid, glow, night, updates, folk, rules, pick,
     dog: false, crowd: undefined as Folk[] | undefined, after: [] as ((folk: Folk[]) => void)[],
     c: centroid(comp), center: toWorld(mostConnected(comp)), note: notes.get(key(comp[0])) ?? {},
     in: (x: number, z: number) => inComp.has(key(fromWorld(x, z))),
@@ -224,6 +247,7 @@ function crowd(k: Kit) {
       at: s0, path: [], wait: rnd() * 2, act: s0.act ?? 'idle', inside: false, talk: false, chat: rnd() * 10, tool: fi.tool ?? s0.tool ?? (role === 'elder' ? 'cane' : null),
       hat: rnd() < look.hatChance && role !== 'child' ? look.hat : (look.hat === 3 ? 3 : 0), back: look.back ?? 0, apron: !!look.apron || (role === 'adult' && rnd() < 0.1),
       pool: fi.pool ?? [s0], loop: fi.loop, legs: 0, armL: 0, armR: 0, phase: rnd() * 6,
+      name: pick(NAMES), doing: '', seen: shocks.reduce((m, s) => s.age > 2 ? Math.max(m, s.id) : m, 0), rush: 1,
     };
   });
   k.folk.forEach((fi, i) => { if (fi.leader !== undefined) folk[i].leader = folk[fi.leader]; });
@@ -246,7 +270,7 @@ function crowd(k: Kit) {
     legL: mk(BODY.leg, true), legR: mk(BODY.leg, true), armL: mk(BODY.arm, true), armR: mk(BODY.arm, true),
   };
   const toolNames = Object.keys(TOOL) as Tool[];
-  const usesTool = (t: Tool) => any(f => f.tool === t || f.pool.some(s => s.tool === t)) || (t === 'bucket' || t === 'basket') && !!k.note.town;
+  const usesTool = (t: Tool) => any(f => f.tool === t || f.pool.some(s => s.tool === t)) || !!k.note.town && ['bucket', 'basket', 'axe', 'hoe', 'can'].includes(t);
   const T = {} as Record<Tool, THREE.InstancedMesh>;
   for (const t of toolNames) T[t] = mk(TOOL[t], usesTool(t));
   k.folk.forEach((fi, i) => {
@@ -283,7 +307,7 @@ function crowd(k: Kit) {
   function pose(i: number, f: Folk) {
     if (f.inside) { for (const m of meshes) m.setMatrixAt(i, ZERO); return; }
     const pitch = f.act === 'lie' ? -Math.PI / 2 : f.act === 'swim' ? Math.PI / 2 : 0;
-    pos.set(f.x, f.y, f.z); q.setFromAxisAngle(up, f.ry).multiply(qp.setFromAxisAngle(ax, pitch)); scl.setScalar(f.size);
+    pos.set(f.x, f.y, f.z); q.setFromAxisAngle(up, f.ry).multiply(qp.setFromAxisAngle(ax, pitch)); scl.setScalar(f.size * reveal);
     base.compose(pos, q, scl);
     for (const m of [M.torso, M.head, M.hair]) m.setMatrixAt(i, base);
     M.straw.setMatrixAt(i, f.hat === 1 ? base : ZERO); M.helmet.setMatrixAt(i, f.hat === 2 ? base : ZERO); M.beanie.setMatrixAt(i, f.hat === 3 ? base : ZERO);
@@ -318,19 +342,46 @@ function crowd(k: Kit) {
       case 'water': f.legs = 0; f.armR = -0.9 + s * 0.05; f.armL = -0.1; break;
       case 'spar': f.legs = 0.2; f.armR = -2.0 + Math.sin(t * 5 + f.phase) * 1.0; f.armL = -0.5; break;
       case 'throw': { const k2 = (t * 0.4 + f.phase) % 1; f.legs = 0.2; f.armR = k2 < 0.7 ? -2.8 * (k2 / 0.7) : -2.8 + (k2 - 0.7) / 0.3 * 2.6; f.armL = -0.4; break; }
+      case 'vend': f.legs = 0; f.armL = -0.2; f.armR = -0.4 + Math.sin(t * 3 + f.step) * 0.25 * (Math.sin(t * 0.5 + f.step) > 0.3 ? 1 : 0); break;
+      case 'cower': f.legs = -1.2; f.y = ground - 0.02 * f.size; f.armL = f.armR = -2.8 + Math.sin(t * 22 + f.phase) * 0.06; break;   // 머리를 감싸고 웅크리기
+      case 'cheer': f.legs = 0; f.armL = f.armR = -2.7 + Math.sin(t * 6 + f.phase) * 0.35; f.y = ground + Math.abs(Math.sin(t * 6 + f.phase)) * 0.018; break;
+      case 'splash': { const c = (t * 1.1) % 1; f.legs = 0.2; f.armL = f.armR = c < 0.5 ? -0.3 : -1.9; break; }   // 양동이 끼얹기
       default:
         f.legs *= 0.8; f.armL *= 0.8;
         f.armR = f.talk ? -0.5 + s * 0.3 : f.armR * 0.8;   // 수다: 손짓
     }
   }
+  // 신의 힘에 대한 기본 반응: 번개엔 달아나 웅크리고, 물이 오면 높은 곳을 찾고, 햇살엔 모여 두 팔을 든다
+  const drop = (f: Folk) => { if (SEAT.includes(f.act)) f.at.busy = false; f.wait = 0; f.path = []; f.inside = f.talk = false; f.act = 'idle'; f.perch = undefined; };
+  const away = (f: Folk, x: number, z: number, d: number): P | undefined => {
+    const a0 = Math.atan2(f.z - z, f.x - x);
+    for (const da of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) { const px = f.x + Math.cos(a0 + da) * d, pz = f.z + Math.sin(a0 + da) * d; if (heightFast(px, pz) > 0.25 && slope(px, pz) < 0.9) return { x: px, z: pz }; }
+  };
+  const send = (f: Folk, p: P, act: Act, dur: [number, number], doing: string, rush = 2.4, face?: number) => {
+    drop(f); f.at = { ...p, act, dur, doing, face, hub: f.at.hub }; f.path = [f.at]; f.rush = rush; f.doing = doing;
+  };
+  function react(f: Folk, s: Shock) {
+    const d = Math.hypot(f.x - s.x, f.z - s.z);
+    if (d > s.r || f.act === 'swim' || f.y < -0.05) return;
+    if (rules.react?.(f, s)) return;
+    if (s.kind === 'bolt') { const p = away(f, s.x, s.z, 0.35 + rnd() * 0.45); if (p) send(f, p, 'cower', [1.5, 3.5], '번개에 놀라 달아나는 중'); }
+    else if (s.kind === 'sun') {
+      const a = Math.atan2(f.z - s.z, f.x - s.x) + (rnd() - 0.5) * 0.6, r = 0.25 + rnd() * 0.6, x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
+      if (heightFast(x, z) > 0.2 && slope(x, z) < 0.9) send(f, { x, z }, 'cheer', [4, 9], '햇살을 반기는 중', 1.5, Math.atan2(s.x - x, s.z - z));
+    } else if (s.kind === 'flood') { const p = away(f, s.x - (flood?.dx ?? 0) * 2, s.z - (flood?.dz ?? 0) * 2, 1 + rnd() * 0.6); if (p) send(f, p, 'wave', [8, 14], '물을 피해 달아나는 중'); }
+    else if (s.kind === 'rain' && rnd() < 0.5) { drop(f); f.act = 'cheer'; f.wait = 2 + rnd() * 3; f.doing = '비를 반기는 중'; }
+  }
+  rules.ready?.(folk);
   let lastBeat = 0;
   k.updates.push((t, dt) => {
+    rules.tick?.(folk, t, dt);
     const beat = Math.floor(t * 4 / Math.PI) !== Math.floor(lastBeat * 4 / Math.PI);   // 일하는 손이 내려칠 때마다
     lastBeat = t;
     for (const f of folk) {
       f.chat -= dt;
-      const ground = heightFast(f.x, f.z);
-      if (f.role === 'vendor') { f.y = ground; f.armR = -0.4 + Math.sin(t * 3 + f.step) * 0.25 * (Math.sin(t * 0.5 + f.step) > 0.3 ? 1 : 0); continue; }
+      for (const s of shocks) if (s.id > f.seen && s.age > 0.12 + f.phase * 0.08) { f.seen = s.id; react(f, s); }   // 저마다 조금씩 늦게 알아챈다
+      const land = f.perch ?? heightFast(f.x, f.z), wave = f.inside || f.perch ? -Infinity : waterAt(f.x, f.z), afloat = wave > land + 0.09 * f.size;
+      const ground = afloat ? wave - 0.085 * f.size : land;   // 물이 가슴까지 차면 떠서 헤엄친다
       if (f.wait > 0) {
         f.wait -= dt;
         act(f, t, ground);
@@ -341,9 +392,11 @@ function crowd(k: Kit) {
         if (f.act === 'strum' && Math.random() < dt * 0.4) sfx('strum', f.x, f.y, f.z);
         if (f.act === 'photo' && Math.random() < dt * 0.2) sfx('click', f.x, f.y, f.z);
         if (f.act === 'swim' && Math.random() < dt * 0.1) sfx('splash', f.x, f.y, f.z);
+        if (f.wait <= 0 && rules.stay?.(f)) { f.wait = 0.6 + rnd(); continue; }
         if (f.wait <= 0) {
+          f.perch = undefined;
           if (SEAT.includes(f.act)) f.at.busy = false;
-          f.inside = f.talk = false; f.act = 'idle'; f.legs = 0;
+          f.inside = f.talk = false; f.act = 'idle'; f.legs = 0; f.rush = 1;
         }
         continue;
       }
@@ -352,25 +405,28 @@ function crowd(k: Kit) {
         if (!to) { f.wait = 0.5 + rnd(); continue; }   // 갈 곳이 없으면 그 자리에서 다시
         f.path = route(f, to);
         f.at = to;
+        f.doing = to.way ?? to.doing ?? WAY[to.kind ?? ''] ?? '어디론가 가는 중';
       }
       const goal = f.path[0], dx = goal.x - f.x, dz = goal.z - f.z, d = Math.hypot(dx, dz);
       if (d < 0.01) { f.path.shift(); if (!f.path.length) arrive(f); continue; }
-      const st = Math.min(d, f.speed * dt);
+      const st = Math.min(d, f.speed * f.rush * (afloat ? 0.5 : 1) * dt);
       f.x += dx / d * st; f.z += dz / d * st;
-      f.step += dt * f.speed * 80;
+      f.step += dt * f.speed * f.rush * 80;
       f.act = f.at.act === 'swim' ? 'swim' : 'walk';
-      f.y = f.act === 'swim' ? f.at.y ?? ground : heightFast(f.x, f.z) + Math.abs(Math.sin(f.step)) * 0.005;
+      f.y = f.act === 'swim' ? f.at.y ?? ground : ground + Math.abs(Math.sin(f.step)) * (f.rush > 1.8 ? 0.012 : 0.005);
       const turn = Math.atan2(dx, dz) - f.ry;
       f.ry += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 10);
       if (f.act === 'swim') { f.legs = Math.sin(t * 10 + f.phase) * 0.4; f.armL = f.armR = -2.9; continue; }
       const swing = Math.sin(f.step) * (f.role === 'child' ? 0.8 : f.role === 'elder' ? 0.35 : 0.6);
       f.legs = swing; f.armL = -swing * 0.8; f.armR = f.tool ? -0.1 : swing * 0.8;
+      if (afloat) { f.armL = -2 + Math.sin(t * 7 + f.phase) * 0.7; f.armR = -2 - Math.sin(t * 7 + f.phase) * 0.7; }
+      else if (f.rush > 1.8 && !f.tool) { f.armL = -2.7 + swing * 0.4; f.armR = -2.7 - swing * 0.4; }   // 두 팔 들고 뛴다
     }
-    if (rules.chat) for (let i = 0; i < folk.length; i++) for (let j = i + 1; j < folk.length; j++) {   // 길에서 마주친 어른 둘은 잠시 멈춰 수다
+    if (rules.chat && !isNight()) for (let i = 0; i < folk.length; i++) for (let j = i + 1; j < folk.length; j++) {   // 길에서 마주친 어른 둘은 잠시 멈춰 수다
       const a = folk[i], b = folk[j];
-      if (a.role === 'child' || b.role === 'child' || a.role === 'vendor' || b.role === 'vendor' || a.chat > 0 || b.chat > 0 || a.wait > 0 || b.wait > 0
+      if (a.role === 'child' || b.role === 'child' || a.role === 'vendor' || b.role === 'vendor' || a.chat > 0 || b.chat > 0 || a.wait > 0 || b.wait > 0 || a.rush > 1 || b.rush > 1 || a.duty || b.duty
         || !a.path.length || !b.path.length || Math.hypot(a.x - b.x, a.z - b.z) > 0.09) continue;
-      a.wait = b.wait = 3 + rnd() * 3; a.talk = b.talk = true; a.chat = b.chat = 20; a.act = b.act = 'idle';
+      a.wait = b.wait = 3 + rnd() * 3; a.talk = b.talk = true; a.chat = b.chat = 20; a.act = b.act = 'idle'; a.doing = chatting(b.name); b.doing = chatting(a.name);
       a.ry = Math.atan2(b.x - a.x, b.z - a.z); b.ry = a.ry + Math.PI;
     }
     folk.forEach((f, i) => pose(i, f));
@@ -429,7 +485,7 @@ function villageScene(k: Kit) {
       }
     }
     const l = on(0.6, -0.17 * side);   // 가로등: 맞은편
-    if (free(l.x, l.z, 0.24)) { k.put(lampPost, l.x, l.z); k.put(lampGlow, l.x, l.z, 0, 1, k.glow); }
+    if (free(l.x, l.z, 0.24)) { k.put(lampPost, l.x, l.z); k.put(lampGlow, l.x, l.z, 0, 1, k.night); }
     road++;
   }
 
@@ -448,7 +504,6 @@ function villageScene(k: Kit) {
     }
     const gp = toLocal(h, 0, -0.43);
     if (i % 4 === 2 && free(gp.x, gp.z, 0.2) && roadDist(gp.x, gp.z) > 0.25) at(garden, m);
-    if (LOD.glow && i % 5 < 2) { at(windowsGlow, m, k.glow); if (h.tall) at(upperGlow, m, k.glow); }
     if (smoke < LOD.smoke && i % 2 === 0) {
       const c = toLocal(h, 0.13, -0.07);
       k.updates.push(puffs(g, { x: c.x, y: heightFast(h.x, h.z) + (0.72 + (h.tall ? TALL : 0)) * h.s, z: c.z, n: 5, color: 0xdedad2, size: [0.05, 0.17], rise: 0.8, drift: 0.12, speed: 0.1, tex: smokeTex, opacity: 0.4, spread: 0.02 }));
@@ -462,30 +517,62 @@ function villageScene(k: Kit) {
     k.updates.push(t => { cloths.forEach((m, i) => cm.setMatrixAt(i, out.multiplyMatrices(m, sw.makeRotationZ(Math.sin(t * 2.2 + i * 1.3) * 0.3 + 0.1)))); cm.instanceMatrix.needsUpdate = true; });
   }
 
-  // 주민: 어른·아이(둘씩 술래잡기)·노인(지팡이, 벤치)·상인(가판대 안쪽)
+  // 일터: 마을과 맞닿은 밭·숲·과수원·꽃밭·모래사장. 주민은 마을 길을 따라 나갔다가 저녁에 돌아온다
+  const kinds = new Map(sites.flatMap(s => s.comp.map(h => [key(h), s.kind] as const))), jobs: Spot[] = [], walk = new Set(inComp);
+  const WORK: Partial<Record<Kind, { act: Act; tool: Tool; doing: string }>> = {
+    farm: { act: 'work', tool: 'hoe', doing: '밭을 가는 중' }, forest: { act: 'work', tool: 'axe', doing: '나무를 하는 중' }, orchard: { act: 'pick', tool: 'basket', doing: '과일을 따는 중' },
+    flower: { act: 'water', tool: 'can', doing: '꽃에 물을 주는 중' }, beach: { act: 'kneel', tool: 'basket', doing: '조개를 줍는 중' }, grass: { act: 'kneel', tool: 'basket', doing: '나물을 캐는 중' },
+  };
+  for (const h of comp) for (const nb of neighbors(h)) {
+    const w = WORK[kinds.get(key(nb))!];
+    if (!w || walk.has(key(nb))) continue;
+    walk.add(key(nb));
+    const c = toWorld(nb), v = toWorld(h), side = Math.atan2(v.z - c.z, v.x - c.x);
+    for (let i = 0; i < 4; i++) for (let t = 0; t < 6; t++) {
+      const a2 = side + (rnd() - 0.5) * 1.9, r = 0.35 + rnd() * 0.45, x = c.x + Math.cos(a2) * r, z = c.z + Math.sin(a2) * r;
+      if (heightFast(x, z) < 0.3 || slope(x, z) > 0.8) continue;
+      jobs.push({ x, z, hub: nb, kind: 'job', dur: [7, 14], ...w });
+      break;
+    }
+  }
+  // 마을 안 일: 집 앞 텃밭 돌보기, 장작 패기
+  const crafts: Spot[] = town.homes.flatMap((h, i) => {
+    const p = toLocal(h, i % 2 ? 0.34 : -0.3, 0.12), hub = fromWorld(h.x, h.z);
+    return free(p.x, p.z, 0.2) ? [i % 2 ? { ...p, hub, kind: 'job' as const, act: 'work' as const, tool: 'axe' as const, dur: [6, 11] as [number, number], doing: '장작을 패는 중', face: h.face + 2 } : { ...p, hub, kind: 'job' as const, act: 'kneel' as const, tool: null, dur: [5, 10] as [number, number], doing: '화단을 돌보는 중' }] : [];
+  });
+  const doors = spots.filter(s => s.kind === 'door');   // 집과 같은 순서
+
+  // 주민: 어른·아이(둘씩 술래잡기)·노인(지팡이, 벤치)·상인. 저마다 집과 하는 일이 정해져 있다
   const n = Math.min(LOD.cap, Math.round((comp.length === 1 ? 2 : Math.min(3 + comp.length * 2, 14)) * LOD.mult));
   const nVendor = Math.min(town.stalls.length, Math.floor(n / 6));
-  const walkable = spots.filter(s => s.kind !== 'bench');
   let leader = -1;
   for (let i = 0; i < n; i++) {
     const role = i < nVendor ? 'vendor' : i % 4 === 1 ? 'child' : i % 7 === 3 ? 'elder' : 'adult';
-    const st = role === 'vendor' ? town.stalls[i] : undefined;
-    const at0: Spot = st ? { x: st.x, z: st.z, face: st.face } : k.pick(walkable);
-    const idx = k.person({ at: at0, pool: spots, role, look: role === 'vendor' ? LOOK.vendor : LOOK.folk });
+    const home = i % Math.max(1, doors.length);
+    const idx = k.person({ at: doors[home] ?? spots[0], pool: spots, role, home, look: role === 'vendor' ? LOOK.vendor : jobs.length && i % 3 === 0 ? LOOK.farmer : LOOK.folk });
     if (role === 'child') { if (leader >= 0) { k.folk[idx].leader = leader; leader = -1; } else leader = idx; }   // 뒤 아이는 앞 아이를 따라간다
   }
-  const ALLOWED: Record<string, SpotKind[]> = {
-    adult: ['door', 'stand', 'well', 'stall', 'bench', 'stroll'],
-    elder: ['door', 'bench', 'bench', 'bench', 'stroll', 'well'],   // 벤치를 자주 고른다
-    child: ['stroll', 'stroll', 'well', 'stand', 'stall'],
+  // 하루 일과: 시간마다 갈 만한 곳. 같은 시간에도 사람마다 최대 40분쯤 차이가 난다
+  const DOING: Record<string, string> = { door: '이웃집에 들르는 중', stand: '마당에서 쉬는 중', well: '물을 긷는 중', stall: '장을 보는 중', bench: '벤치에서 쉬는 중', stroll: '산책하는 중' };
+  const plan = (f: Folk): SpotKind[] | 'home' | 'work' => {
+    const h = (clock.hour - f.phase * 0.11 + 24) % 24;
+    if (h >= (f.role === 'adult' ? 20.5 : 19.3) || h < 6) return 'home';
+    if (f.role === 'child') return ['stroll', 'stroll', 'well', 'stand', 'stall'];
+    if (f.role === 'elder') return ['bench', 'bench', 'bench', 'stroll', 'well'];
+    if (h < 7.6) return ['well', 'well', 'stroll', 'door'];
+    if (h >= 12 && h < 13.3 && f.role !== 'vendor') return ['bench', 'bench', 'stall', 'stand'];   // 점심
+    if (h < 17.8) return 'work';
+    return ['bench', 'stall', 'stroll', 'well', 'stand', 'door'];
   };
+  const wet = (p: P) => waterAt(p.x, p.z) > heightFast(p.x, p.z) + 0.03;
+  const townHub = (p: P) => { const h = fromWorld(p.x, p.z); return walk.has(key(h)) ? h : comp[0]; };
   // 칸 사이 최단 경로 (같은 마을 칸만 밟는다). 우물 칸은 가운데를 지나지 않고 둘레로 돈다
   function hubs(a: Hex, b: Hex) {
     const prev = new Map<string, Hex | null>([[key(a), null]]), queue = [a];
     while (queue.length) {
       const h = queue.shift()!;
       if (key(h) === key(b)) break;
-      for (const nb of neighbors(h)) if (inComp.has(key(nb)) && !prev.has(key(nb))) { prev.set(key(nb), h); queue.push(nb); }
+      for (const nb of neighbors(h)) if (walk.has(key(nb)) && !prev.has(key(nb))) { prev.set(key(nb), h); queue.push(nb); }
     }
     const out: Hex[] = [];
     for (let h: Hex | null | undefined = b; h; h = prev.get(key(h))) out.unshift(h);
@@ -493,8 +580,10 @@ function villageScene(k: Kit) {
   }
   k.rules.chat = true;
   k.rules.route = (f, to) => {
-    if (comp.length === 1 || !f.at.hub || !to.hub) return [to];   // 집 한 채뿐인 마을: 앞마당에서 바로
-    const hs = hubs(f.at.hub, to.hub), pts: P[] = [];
+    const from = townHub(f);
+    if (Math.hypot(to.x - f.x, to.z - f.z) < 0.5) return [to];
+    if (!to.hub || key(from) === key(to.hub) && (comp.length === 1 || !inComp.has(key(from)))) return [to];   // 같은 앞마당·같은 일터에서는 바로
+    const hs = hubs(from, to.hub).filter((h, i, all) => inComp.has(key(h)) || (i > 0 && i < all.length - 1)), pts: P[] = [];   // 일터 칸은 가운데까지 들어가지 않는다
     hs.forEach((h, i) => {
       const w = toWorld(h);
       if (key(h) !== wellKey) { pts.push(w); return; }
@@ -506,20 +595,107 @@ function villageScene(k: Kit) {
     pts.push(to);
     return pts;
   };
+  const pump = () => spots.filter(s => s.kind === 'well' && !wet(s));
   k.rules.choose = f => {
-    const kinds = ALLOWED[f.role], kind = k.pick(kinds);
-    const opts = spots.filter(s => s !== f.at && !s.busy && s.kind === kind);
-    return opts.length ? k.pick(opts) : k.pick(spots.filter(s => s !== f.at && !s.busy && kinds.includes(s.kind!)));
+    f.rush = 1;
+    // 급한 일부터: 불 끄기 → 고치기 → 비 피하기 → 하루 일과
+    if (f.duty?.fire) {
+      const fire = fires.find(o => Math.hypot(o.x - f.duty!.fire!.x, o.z - f.duty!.fire!.z) < 0.01);
+      if (!fire) f.duty = undefined;
+      else {
+        f.rush = 2.2;
+        if (!f.duty.got) { const src = pump(), s = src.length ? src[Math.floor(f.phase * 7) % src.length] : f.door!; f.duty.got = true; return { ...s, act: 'kneel', kind: undefined, tool: 'bucket', dur: [0.5, 1], doing: '불 끌 물을 긷는 중' }; }
+        f.duty.got = false;
+        const a = Math.atan2(f.z - fire.z, f.x - fire.x) + (rnd() - 0.5) * 1.2, x = fire.x + Math.cos(a) * 0.36, z = fire.z + Math.sin(a) * 0.36;
+        return { x, z, hub: townHub({ x, z }), act: 'splash', tool: 'bucket', dur: [0.8, 1.1], doing: '불을 끄는 중', face: Math.atan2(fire.x - x, fire.z - z) };
+      }
+    }
+    if (f.duty?.fix) {
+      const d = f.duty.fix;
+      if (d.amount <= 0 || wet(d)) f.duty = undefined;
+      else {
+        const near = Math.hypot(f.x - d.x, f.z - d.z) < 0.6, a = near ? Math.atan2(f.z - d.z, f.x - d.x) + (rnd() - 0.5) * 1.4 : f.phase + rnd() * 6, r = 0.3 * d.s + 0.05, x = d.x + Math.cos(a) * r, z = d.z + Math.sin(a) * r;
+        f.rush = 1.3;
+        return { x, z, hub: townHub({ x, z }), act: d.kind === 'mud' ? 'kneel' : 'work', tool: d.kind === 'mud' ? 'bucket' : 'axe', dur: [4, 7], doing: d.kind === 'mud' ? '진흙을 치우는 중' : '집을 고치는 중', face: Math.atan2(d.x - x, d.z - z) };
+      }
+    }
+    if (rainAt(f.x, f.z) && f.door) { f.rush = 1.8; return { ...f.door, doing: '집에서 비를 피하는 중', way: '비를 피해 뛰어가는 중' }; }
+    const p = plan(f);
+    if (p === 'home') return f.door && { ...f.door, doing: '집에서 자는 중', way: '집으로 돌아가는 중' };
+    if (p === 'work') {
+      if (f.job === 'vend' && f.stall) return f.at === f.stall ? undefined : f.stall;
+      const pool = (f.job === 'field' && jobs.length ? jobs : f.job === 'craft' && crafts.length ? crafts : spots.filter(s => s.kind === 'well' || s.kind === 'stall')).filter(s => s !== f.at && !s.busy);
+      // 같은 일터를 이어서 쓴다: 가까운 자리 몇 곳 중에서
+      if (pool.length) return k.pick(pool.sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z)).slice(0, f.at.kind === 'job' ? 4 : 12));
+    }
+    const kinds = Array.isArray(p) ? p : (['stroll', 'well'] as SpotKind[]), kind = k.pick(kinds), open = spots.filter(s => s !== f.at && !s.busy);
+    const opts = open.filter(s => s.kind === kind);
+    return opts.length ? k.pick(opts) : k.pick(open.filter(s => kinds.includes(s.kind!)).concat(open.filter(s => s.kind === 'stroll' || s.kind === 'stand')));
   };
   k.rules.arrive = f => {
-    const s = f.at, kid = f.role === 'child';
-    if (s.kind === 'door' && !kid && rnd() < 0.6) { f.inside = true; if (f.tool !== 'cane') f.tool = null; f.wait = 4 + rnd() * 6; return; }
-    if (s.kind === 'bench' && !s.busy) { s.busy = true; f.act = 'bench'; f.ry = s.face!; f.wait = 6 + rnd() * 8; return; }
+    const s = f.at, kid = f.role === 'child', [a, b] = s.dur ?? [1.5, 4];
+    if (s.doing) f.doing = s.doing; else if (s.kind && DOING[s.kind]) f.doing = DOING[s.kind];
+    if (s.tool !== undefined) f.tool = s.tool;
+    if (s.face !== undefined) f.ry = s.face;
+    if (s.kind === 'door' && (s.doing || (!kid && rnd() < 0.6))) { f.inside = true; if (f.tool !== 'cane') f.tool = null; f.wait = s.doing ? 1 : 4 + rnd() * 6; return; }
+    if (s.kind === 'bench' && !s.busy) { s.busy = true; f.act = 'bench'; f.wait = 6 + rnd() * 8; return; }
+    if (s.act) { f.act = s.act; f.wait = a + rnd() * (b - a); return; }
     if (s.kind === 'well' && !kid && f.tool !== 'cane' && rnd() < 0.7) f.tool = 'bucket';     // 물 긷기
     if (s.kind === 'stall' && !kid && f.tool !== 'cane' && rnd() < 0.6) f.tool = 'basket';    // 장보기
-    if (s.face !== undefined) f.ry = s.face;
     f.act = 'idle';
     f.wait = kid ? 0.3 + rnd() : 1.5 + rnd() * 3;
+  };
+  // 집 안에 머무르기(밤·비), 지붕 위에서 물이 빠지길 기다리기
+  k.rules.stay = f => (f.at === f.stall && plan(f) === 'work') || (f.inside && f.at.kind === 'door' && (plan(f) === 'home' || rainAt(f.x, f.z))) || (f.perch !== undefined && floodPhase() !== 'none' && (floodPhase() !== 'drain' || wet(f)));
+  // 번개: 불난 집에서 물러났다가 어른들이 물동이를 든다. 홍수: 자기 집 지붕으로 올라간다. 비: 집으로 뛴다
+  k.rules.react = (f, s) => {
+    if (s.kind === 'flood' && f.door && f.roof) {
+      const wasIn = f.inside;
+      drop(f); f.duty = undefined; f.rush = 2.6; if (f.tool !== 'cane') f.tool = null; f.doing = '지붕으로 피하는 중';
+      const climb: Spot = { ...f.door, kind: undefined, act: 'idle', doing: '지붕으로 피하는 중', dur: [0.1, 0.2] };
+      f.path = wasIn ? [climb] : k.rules.route!(f, climb); f.at = climb;
+      return true;
+    }
+    if (s.kind === 'rain') { if (f.inside || !f.door) return true; drop(f); return true; }   // 다음 갈 곳을 고를 때 집을 고른다
+    if (s.kind === 'bolt' && f.inside && Math.hypot(f.x - s.x, f.z - s.z) > 0.5) return true;   // 다른 집 안에서는 모른다
+    return false;
+  };
+  function drop(f: Folk) { if (SEAT.includes(f.act)) f.at.busy = false; f.wait = 0; f.path = []; f.inside = f.talk = false; f.act = 'idle'; f.perch = undefined; }
+  // 매 프레임: 불 끄는 손·고치는 손을 세고, 할 일이 생기면 어른 몇을 보낸다
+  let nextCall = 0;
+  k.rules.tick = (folk, t, dt) => {
+    for (const d of damages.values()) d.workers = 0;
+    for (const f of folk) {
+      if (f.duty?.fire && f.act === 'splash' && f.wait > 0) { const fire = fires.find(o => Math.hypot(o.x - f.x, o.z - f.z) < 0.6); if (fire && f.wait < 0.35 && f.at.act === 'splash') { douse(fire, 0.13); f.at = { ...f.at, act: undefined }; f.tool = null; sfx('splash', f.x, f.y, f.z); } }
+      if (f.duty?.fix && f.wait > 0 && (f.act === 'work' || f.act === 'kneel')) f.duty.fix.workers++;
+      // 지붕에 오르기: 문 앞에 닿으면 용마루로 올라가 손을 흔든다
+      if (flood && f.roof && f.perch === undefined && !f.path.length && f.wait > 0 && f.at.doing === '지붕으로 피하는 중') {
+        f.perch = f.roof.y; f.x = f.roof.x; f.z = f.roof.z; f.act = f.phase % 2 < 1.2 ? 'wave' : 'idle'; f.wait = 2; f.doing = '지붕 위에서 물이 빠지길 기다리는 중';
+      }
+    }
+    if (t < nextCall) return;
+    nextCall = t + 0.7;
+    for (const f of folk) if (!f.inside && !f.duty && f.wait > 1 && f.perch === undefined && f.rush === 1 && plan(f) === 'home') f.wait = 0.3 + rnd() * 0.7;   // 어두워지면 하던 일을 접고 집으로
+    const hands = folk.filter(f => (f.role === 'adult' || f.role === 'vendor') && !f.duty && f.rush < 2 && f.perch === undefined && f.act !== 'cower' && !flood);
+    const call = (x: number, z: number, max: number, have: number, give: (f: Folk) => void) => {
+      for (const f of hands.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).splice(0, Math.min(2, max - have))) { drop(f); give(f); }
+    };
+    for (const o of fires) if (Math.hypot(o.x - k.center.x, o.z - k.center.z) < 7 && nearestTown(o)) call(o.x, o.z, 6, folk.filter(f => f.duty?.fire).length, f => { f.duty = { fire: { x: o.x, z: o.z } }; f.doing = '불을 끄러 가는 중'; });
+    if (!fires.length && !isNight()) for (const d of damages.values()) if (nearestTown(d)) call(d.x, d.z, 2, folk.filter(f => f.duty?.fix === d).length, f => { f.duty = { fix: d }; f.doing = '집을 고치러 가는 중'; });
+  };
+  const nearestTown = (p: P) => comp.some(h => { const w = toWorld(h); return Math.hypot(w.x - p.x, w.z - p.z) < 1.6; });
+  // 처음 만들 때: 그 시각에 있을 자리에 바로 세운다 (밤이면 집 안)
+  k.rules.ready = folk => {
+    let vend = 0, w = 0;
+    folk.forEach((f, i) => {
+      const home = k.folk[i].home!, h = town.homes[home];
+      f.door = doors[home];
+      if (h) { const side = ((i / Math.max(1, doors.length) | 0) - 0.5) * 0.16, p = toLocal(h, side, 0); f.roof = { ...p, y: heightFast(h.x, h.z) + (0.8 + (h.tall ? TALL : 0)) * h.s }; }
+      if (f.role === 'vendor') { const st = town.stalls[vend++]; f.job = 'vend'; f.stall = { x: st.x, z: st.z, face: st.face, hub: town.well, kind: 'vend', act: 'vend', dur: [4, 8], doing: '물건을 파는 중' }; }
+      else if (f.role === 'adult') f.job = (['field', 'field', 'craft', 'water'] as const)[w++ % 4];
+      const to = f.leader ? f.leader.at : k.rules.choose!(f);
+      if (to) { f.at = to; f.x = to.x; f.z = to.z; k.rules.arrive!(f); f.wait *= 0.3 + rnd() * 0.7; }
+    });
   };
 
   // 동물: 마당의 닭, 문가에서 조는 고양이, 주인을 따라다니는 개
@@ -841,21 +1017,22 @@ const SCENES: Partial<Record<Kind, Scene>> = {
 function build(site: Site) {
   const g = new THREE.Group(), k = kitFor(site, g);
   SCENES[site.kind]?.(k);
-  if (k.solid.length) { const m = new THREE.Mesh(merge(...k.solid), vcFlat); m.receiveShadow = true; m.castShadow = true; g.add(m); }
+  if (k.solid.length) { const m = new THREE.Mesh(merge(...k.solid), vcFlat); m.receiveShadow = true; m.castShadow = true; g.add(m); k.updates.push(() => { m.visible = view.dist < PROP_DIST; }); }
   if (k.glow.length) g.add(new THREE.Mesh(merge(...k.glow), glowMat));
+  if (k.night.length) { const m = new THREE.Mesh(merge(...k.night), nightMat); g.add(m); k.updates.push(() => { m.visible = clock.night > 0.15; }); }
   k.crowd = crowd(k);
   if (k.crowd) { for (const a of k.after) a(k.crowd); if (k.dog) { const owner = k.crowd.find(f => f.role === 'adult'); if (owner) followDog(k, owner); } }
   lifeGroup.add(g);
   let last = -1;
   return {
-    site, folk: k.folk.length,
+    site, folk: k.folk.length, crowd: k.crowd ?? [],
     update(t: number) { const dt = last < 0 ? 0 : Math.min(0.1, t - last); last = t; for (const u of k.updates) u(t, dt); },
     dispose() {
       lifeGroup.remove(g);
       g.traverse(o => {
         if (o instanceof THREE.InstancedMesh) o.dispose();
         else if (o instanceof THREE.Sprite && o.material !== bubbleMat) o.material.dispose();
-        else if (o instanceof THREE.Mesh && o.parent === g && (o.material === vcFlat || o.material === glowMat)) o.geometry.dispose();   // 합친 소품
+        else if (o instanceof THREE.Mesh && o.parent === g && (o.material === vcFlat || o.material === glowMat || o.material === nightMat)) o.geometry.dispose();   // 합친 소품
       });
     },
   };
@@ -872,8 +1049,23 @@ export function nearestSite(x: number, z: number, under: boolean, within = 1.8) 
   }
   return best;
 }
+// 화면에서 (px, py) 에 가장 가까운 주민: 누구이고 무엇을 하는지
+export function folkAt(camera: THREE.Camera, px: number, py: number, w: number, h: number) {
+  const v = new THREE.Vector3();
+  let best: Folk | undefined, bd = 26;
+  for (const f of active?.crowd ?? []) {
+    if (f.inside) continue;
+    v.set(f.x, f.y + 0.08, f.z).project(camera);
+    const d = Math.hypot((v.x + 1) / 2 * w - px, (1 - v.y) / 2 * h - py);
+    if (v.z < 1 && d < bd) { bd = d; best = f; }
+  }
+  return best && { name: best.name, doing: best.doing || '쉬는 중', x: best.x, z: best.z };
+}
+export const crowdNow = () => active?.crowd ?? [];
 export function updateLife(t: number) {
-  const site = view.dist < SHOW_DIST ? nearestSite(view.target.x, view.target.z, view.under) : undefined;
+  // 보던 장소는 더 가까운 곳으로 옮겨 갈 때까지 유지한다
+  const site = view.dist < (active ? DROP_DIST : SHOW_DIST) ? nearestSite(view.target.x, view.target.z, view.under) : undefined;
+  reveal = 1 - ss(FULL_DIST, SHOW_DIST, view.dist) * 0.999;
   if (site !== active?.site) { active?.dispose(); active = site ? build(site) : null; }
   active?.update(t);
   return active?.folk ?? 0;

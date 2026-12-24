@@ -2,13 +2,13 @@
 // 사용: npm run dev 를 띄운 채로  node scripts/check.mjs <출력 폴더>
 // 콘솔 오류(셰이더 컴파일 등)가 있으면 마지막 줄에 찍힌다. 개발 서버의 window.hexle 핸들을 쓴다.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const OUT = process.argv[2] ?? join(tmpdir(), 'hexle-check');
 mkdirSync(OUT, { recursive: true });
-const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const CHROME = process.env.CHROME ?? ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find(existsSync);
 const chrome = spawn(CHROME, ['--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1400,900',
   '--remote-debugging-port=9338', `--user-data-dir=${join(OUT, 'chrome')}`, 'http://localhost:5173/']);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -126,6 +126,16 @@ await js(`hexle.docks.island.el.querySelectorAll('.mtab')[1].click(); 0`); await
 console.log('item tab:', await js(`hexle.docks.island.el.querySelector('.mtab.on').textContent`));
 await shot('mobile_items');
 await send('Emulation.clearDeviceMetricsOverride'); await wait(800);
+
+// 신의 힘: 번개로 집에 불이 나고 홍수가 밀려왔다 빠져도 저장된 칸·생물은 그대로, 피해는 모두 되돌아온다
+await view(5, 0.7, -1.7, 5, 4.5, 2); await wait(2500);
+const kept = await summary();
+console.log('bolt:', await js(`(() => { const h = hexle.crowdNow().find(f => f.roof); return h ? hexle.cast('bolt', h.roof.x, h.roof.z, hexle.cam.camera) + ' fires=' + hexle.fires.length : '마을 없음'; })()`)); await shot('bolt');
+console.log('flood:', await js(`hexle.cast('flood', 5, -1.7, hexle.cam.camera)`)); await wait(9000); await shot('flood');
+for (let i = 0; i < 90 && await js(`hexle.fires.length + hexle.damages.size`); i++) await wait(1000);
+console.log('recovered:', await js(`'fires=' + hexle.fires.length + ' damages=' + hexle.damages.size`), kept === await summary() ? 'save same' : 'SAVE CHANGED');
+// 힘 카드는 다른 카드와 함께 저장된다
+console.log('powers saved:', await js(`JSON.stringify(JSON.parse(localStorage.getItem('hexle.save.v1')).inv.powers)`));
 
 // 초기화: 확인 창에서 취소하면 그대로, 초기화를 누르면 처음 상태
 await js(`document.getElementById('reset').click(); 0`); await wait(300);

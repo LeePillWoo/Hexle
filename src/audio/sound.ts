@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { emitters } from './emitters';
 import { lifeSfx } from '../tiles/life';
 import { surfaceAt } from '../world/terrain';
+import { flood, rain } from '../world/powers';
 import * as state from '../game/state';
 import type { ItemKind } from '../items/kinds';
 
@@ -46,7 +47,7 @@ const MAX_SFX = 2;   // 한 번짜리 효과음은 동시에 2개까지
 // 깔리는 소리는 한 번에 한 묶음만: 같은 소리의 겹(파도+거품, 먼 바람+먼바다)은 한 묶음으로 친다
 const BED_GROUP: Record<string, string> = { foam: 'waves', far: 'wind' };
 // 소리마다 최대 음량이 달라서(풀벌레는 원래 작다) 고를 때는 최대치에 대한 비율로 비교한다
-const BED_PEAK: Record<string, number> = { far: 0.27, wind: 0.41, waves: 0.59, foam: 0.36, lap: 0.5, leaves: 0.3, bees: 0.18, crickets: 0.05, snowWind: 0.3, desertWind: 0.3, lava: 0.85, fire: 0.25, under: 0.55, village: 0.22 };
+const BED_PEAK: Record<string, number> = { far: 0.27, wind: 0.41, waves: 0.59, foam: 0.36, lap: 0.5, leaves: 0.3, bees: 0.18, crickets: 0.05, snowWind: 0.3, desertWind: 0.3, lava: 0.85, fire: 0.25, under: 0.55, village: 0.22, rain: 0.4, flood: 0.6 };
 
 export function createSound(camera: THREE.Camera, target: THREE.Vector3) {
   let ac: AudioContext | null = null, enabled = true, underwater = false;
@@ -94,6 +95,8 @@ export function createSound(camera: THREE.Camera, target: THREE.Vector3) {
     noiseBed('fire', 'bandpass', 2400, 0.8, 9, 0.9);
     noiseBed('under', 'lowpass', 320, 0.7, 0.12, 0.5);
     noiseBed('village', 'bandpass', 900, 1.6, 3.2, 0.8, 350);   // 웅성웅성: 말소리 대역의 잡음을 빠르게 출렁이고 높낮이를 흔든다
+    noiseBed('rain', 'highpass', 1800, 0.5, 0.4, 0.15);
+    noiseBed('flood', 'lowpass', 420, 0.8, 0.5, 0.35);
     // 벌: 떨리는 톱니파 붕붕
     { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 215;
       const l = ac.createOscillator(); l.frequency.value = 7; const lg = ac.createGain(); lg.gain.value = 9; l.connect(lg); lg.connect(o.frequency); l.start(); o.start();
@@ -245,7 +248,7 @@ export function createSound(camera: THREE.Camera, target: THREE.Vector3) {
       crickets: near * Math.min(1, W('grass') + W('farm') + W('orchard')) * 0.05,
       snowWind: near * W('snow') * 0.3,
       desertWind: near * W('desert') * 0.3,
-      lava, fire: fire * 0.25,
+      lava, fire: fire * 0.25, rain: rain ? 0.12 + near * 0.28 : 0, flood: flood ? 0.2 + near * 0.4 : 0,
       village: (1 - ss(4.5, 7, camDist)) * W('house') * 0.22,   // 마을 가까이 내려앉았을 때만
     });
     // 모닥불 타닥: 모닥불이 지금 깔리는 소리일 때만
@@ -290,8 +293,36 @@ export function createSound(camera: THREE.Camera, target: THREE.Vector3) {
       nextAt.set(it, t + rand(...(v?.every ?? [5, 11])));
     }
   }
+  // ── 내가 한 일에 대한 짧은 소리: 놓기·지우기·정답·오답·볼거리 발견. 주변 소리 개수 제한과 따로 센다 ──
+  function notes(freqs: number[], step: number, vol: number, decay: number) {
+    const t0 = ac!.currentTime, o0 = out(vol, 0, freqs.length * step + decay * 4, true);
+    freqs.forEach((f, i) => {
+      const o = ac!.createOscillator(), g = ac!.createGain(), t = t0 + i * step;
+      o.type = 'triangle'; o.frequency.value = f; o.connect(g); g.connect(o0);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.4, t + 0.01); g.gain.setTargetAtTime(0, t + 0.02, decay);
+      o.start(t); o.stop(t + decay * 5);
+    });
+  }
+  // 신의 힘: 천둥(쾅 → 우르릉), 밀려오는 물, 치익 꺼지는 불, 햇살 풍경 소리
+  function omen(kind: string, x: number, z: number) {
+    if (!ac || ac.state !== 'running' || !enabled) return;
+    const pan = panFor(x, 0, z);
+    if (kind === 'thunder') { noiseHit(1, pan, 'lowpass', 2400, 140, 0.5, true); noiseHit(0.9, pan, 'lowpass', 150, 55, 3.2, true); }
+    else if (kind === 'flood') noiseHit(0.7, pan, 'lowpass', 180, 700, 4, true);
+    else if (kind === 'hiss') noiseHit(0.18, pan, 'highpass', 3500, 1800, 0.45, true);
+    else if (kind === 'sun') notes([784, 988, 1175, 1568], 0.14, 0.22, 0.35);
+    else if (kind === 'fixed') notes([587, 740, 880], 0.12, 0.3, 0.18);
+  }
+  function play(kind: 'place' | 'erase' | 'good' | 'wrong' | 'found') {
+    if (!ac || ac.state !== 'running' || !enabled) return;
+    if (kind === 'place') { noiseHit(0.5, 0, 'lowpass', 900, 180, 0.12, true); notes([196], 0, 0.35, 0.07); }
+    else if (kind === 'erase') noiseHit(0.3, 0, 'bandpass', 700, 1600, 0.18, true);
+    else if (kind === 'good') notes([659, 880], 0.09, 0.35, 0.12);
+    else if (kind === 'wrong') notes([233, 208], 0.12, 0.25, 0.1);
+    else notes([523, 659, 784, 1047], 0.1, 0.4, 0.2);
+  }
   return {
-    update,
+    update, play, omen,
     // 진단용: 컨텍스트 상태와 깔리는 소리 음량
     debug: () => ({ state: ac?.state ?? 'none', active, beds: Object.fromEntries(Object.entries(beds).map(([k, g]) => [k, +g.gain.value.toFixed(3)]).filter(([, v]) => (v as number) > 0.005)) }),
     setEnabled(on: boolean) { enabled = on; if (ac) master.gain.setTargetAtTime(on ? 0.8 : 0, ac.currentTime, 0.1); },

@@ -19,7 +19,7 @@ export function createDock(o: { id: string; sections: SectionOpts[]; onChange?: 
   const el = document.createElement('div');
   el.className = 'panel inv';
   el.id = o.id;
-  el.innerHTML = `<div class="head"><div class="main"></div><button class="egg" aria-hidden="true" tabindex="-1"></button><button class="fold" title="접기/펼치기">▾</button></div>
+  el.innerHTML = `<div class="head"><div class="main"></div><button class="cancel">취소</button><button class="egg" aria-hidden="true" tabindex="-1"></button><button class="fold" title="접기/펼치기">▾</button></div>
     <div class="row"><button class="synth">⚗️ 합성 (많은 카드 2장 → 1장)</button></div><div class="tabs"></div><div class="cards"></div>`;
   document.body.appendChild(el);
   const q = <T extends HTMLElement>(s: string) => el.querySelector(s) as T;
@@ -68,6 +68,7 @@ export function createDock(o: { id: string; sections: SectionOpts[]; onChange?: 
       renderBody() {
         synthBtn.disabled = !canFuse();
         synthBtn.textContent = total() >= 2 && !canFuse() ? '⚗️ 합성 완료 (고르게 모였어요)' : '⚗️ 합성 (많은 카드 2장 → 1장)';
+        tabsEl.style.display = s.tabs.length > 1 ? '' : 'none';
         tabsEl.replaceChildren(...s.tabs.map(([name, kinds], i) => {
           const b = document.createElement('button');
           b.className = 'tab' + (i === tab ? ' on' : '');
@@ -101,6 +102,7 @@ export function createDock(o: { id: string; sections: SectionOpts[]; onChange?: 
   }
   q<HTMLButtonElement>('.egg').onclick = () => { const s = sections[active], k = s.roll(); s.add(k); s.opts.onAdd?.(k); };
   q<HTMLButtonElement>('.fold').onclick = () => { const f = el.classList.toggle('collapsed'); q('.fold').textContent = f ? '▴' : '▾'; };
+  q<HTMLButtonElement>('.cancel').onclick = () => sections[active].select(null);   // 휴대폰에서 카드를 든 동안에만 보인다
   synthBtn.onclick = () => sections[active].fuse();
   render();
   return { el, sections, show(v: boolean) { el.style.display = v ? '' : 'none'; } };
