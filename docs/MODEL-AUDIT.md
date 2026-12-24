@@ -1,9 +1,24 @@
 # 모습 살펴보기: 타일, 집, 동물, 바다 생물
 
-모델을 새로 만들기 전에 정리한 목록이다. 이번 단계에서는 모델을 만들지 않았다.
+모델을 새로 만들기 전에 정리한 목록이다. 아래 「새로 만든 대표 다섯」만 끝났고, 표에 적힌 것은 만들기 전 모습이다.
 우선순위는 상(먼저), 중(다음), 하(그대로 둬도 됨)이고, 기준은 "확대했을 때 얼마나 자주, 가까이 보이나"다.
 
 사진: [땅 동물](images/audit-land.jpg), [물 위와 호수](images/audit-water.jpg), [바닷속](images/audit-deep.jpg), [타일](images/audit-tiles.jpg)
+
+## 새로 만든 대표 다섯
+같은 자리, 같은 빛에서 찍은 전과 후다. 전부 코드로 만들었고 블렌더는 쓰지 않았다.
+
+| 모델 | 달라진 점 | 가까이 | 게임 거리 | 움직임 |
+|---|---|---|---|---|
+| 주민 | 큰 머리와 점 눈, 치마와 저고리, 단발과 쪽진 머리, 무릎과 팔꿈치 | [사진](images/models/people-near.jpg) | [사진](images/models/people-game.jpg) | [GIF](images/models/folk.gif) |
+| 집 | 층진 기와, 돌 기초, 목조 뼈대와 귀돌, 뒤채·덧간·지붕창. 그을린 집, 고치는 집, 진흙 집은 [따로](images/models/house-damage.jpg) | [사진](images/models/house-near.jpg) | [사진](images/models/house-game.jpg) | |
+| 양 | 각진 털 뭉치, 긴 주둥이와 귀, 걷고 풀 뜯는 관절 | [사진](images/models/sheep-near.jpg) | [사진](images/models/sheep-game.jpg) | [GIF](images/models/sheep.gif) |
+| 활엽수 | 넓은 나무, 층진 나무, 키 큰 나무 세 가지. 가지와 잎 덩어리 | [사진](images/models/tree-near.jpg) | [사진](images/models/tree-game.jpg) | |
+| 돌고래 | 꺾인 주둥이, 휜 등지느러미, 옆으로 펼친 꼬리, 위아래로 휘는 헤엄 | [사진](images/models/dolphin-near.jpg) | [사진](images/models/dolphin-game.jpg) | [GIF](images/models/dolphin.gif) |
+
+**크기 비례**: 들판에 놓는 동물은 섬 전체를 볼 때 알아보라고 일부러 크게 만든 것이었다. 가까이 가면 소가 가게만 해 보여서, 멀리서는 전과 같은 크기로 두고 다가갈수록 주민에 견준 크기로 줄어들게 했다(`items/index.ts` 의 `TRUE_SIZE`).
+
+**속도**: 늘어난 면은 안 보이는 면을 빼고, 겹친 꼭짓점을 묶고(`weld`), 그림자에는 단순한 모양을 써서(`withShade`) 되찾았다. 같은 처리를 소나무, 과일나무, 꽃, 양배추에도 했다. 과일나무의 열매는 이때 더 단순한 모양이 되었다.
 
 ## 모두에 걸친 것
 - 모든 모습이 상자, 공, 원뿔, 원기둥을 이어 붙인 것이다. 멀리서는 깔끔하지만 확대하면 이음매와 각진 면이 보인다.

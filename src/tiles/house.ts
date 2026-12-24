@@ -71,8 +71,7 @@ export function houseGeo(o: HouseLook, state: HouseState = 'whole') {
   const ROWS = 5, COLS = 7, tw = 0.55 / COLS;
   for (const s of [-1, 1]) {
     const deck = mix(roof, 0x000000, 0.4);
-    if (hurt && s > 0) parts.push(onRoof(0.13, LEN + 0.004, 0.02, -0.2, 0, 0.0, ridge, s, deck), onRoof(0.1, LEN + 0.004, 0.02, 0.225, 0, 0, ridge, s, deck), onRoof(0.27, 0.2, 0.02, -0.01, LEN - 0.196, 0, ridge, s, deck));
-    else parts.push(onRoof(0.548, LEN + 0.004, 0.02, 0, 0, 0, ridge, s, deck));
+    parts.push(onRoof(0.548, LEN + 0.004, 0.02, 0, 0, 0, ridge, s, deck));
     for (let r = 0; r < ROWS; r++) for (let k = 0; k < COLS; k++) {
       const x = -0.275 + (k + 0.5) * tw, u = 0.012 + r * (LEN - 0.012) / ROWS, j = rnd(), c = j < 0.2 ? dark : j > 0.86 ? light : roof;
       if (holed(x, u + 0.05, s)) continue;
@@ -82,10 +81,10 @@ export function houseGeo(o: HouseLook, state: HouseState = 'whole') {
   }
   parts.push(paint(new THREE.BoxGeometry(0.58, 0.036, 0.036).rotateX(Math.PI / 4).translate(0, ridge + 0.018, 0), dark));
   if (burnt) {   // 구멍: 검게 탄 속과 드러난 서까래, 하나는 부러졌다
-    parts.push(onRoof(0.31, 0.33, 0.006, 0.045, 0.045, 0.002, ridge, 1, 0x0f0c0b), ...[-0.06, 0.03, 0.12].map((x, i) => onRoof(0.016, i === 1 ? 0.15 : 0.32, 0.018, x, 0.04, 0.014 + i * 0.002, ridge, 1, 0x3a2a20)),
-      onRoof(0.27, 0.014, 0.014, 0.035, 0.19, 0.021, ridge, 1, 0x3a2a20), paint(new THREE.BoxGeometry(0.014, 0.16, 0.014).rotateX(0.5).rotateZ(0.5).translate(0.06, ridge - 0.12, 0.14), 0x2a1e18));
+    parts.push(onRoof(0.31, 0.33, 0.006, 0.045, 0.045, 0.0085, ridge, 1, 0x0f0c0b), ...[-0.06, 0.03, 0.12].map((x, i) => onRoof(0.016, i === 1 ? 0.15 : 0.32, 0.018, x, 0.04, 0.018 + i * 0.002, ridge, 1, 0x3a2a20)),
+      onRoof(0.27, 0.014, 0.014, 0.035, 0.19, 0.025, ridge, 1, 0x3a2a20), paint(new THREE.BoxGeometry(0.014, 0.16, 0.014).rotateX(0.5).rotateZ(0.5).translate(0.06, ridge - 0.12, 0.14), 0x2a1e18));
   } else if (state === 'patched') {   // 새 널빤지를 어긋나게 덧대고, 한 장은 아직 비었다
-    parts.push(onRoof(0.3, 0.32, 0.006, 0.04, 0.05, -0.004, ridge, 1, 0x3a2a20));
+    parts.push(onRoof(0.3, 0.32, 0.006, 0.04, 0.05, 0.0085, ridge, 1, 0x3a2a20));
     for (let i = 0; i < 5; i++) parts.push(onRoof(0.046, 0.3 + rnd() * 0.05, 0.014, -0.075 + i * 0.053 + (i > 2 ? 0.012 : 0), 0.045 + rnd() * 0.025, 0.02 + (i % 2) * 0.006, ridge, 1, PLANK[i % 3]).translate(0, 0, 0));
     parts.push(onRoof(0.3, 0.028, 0.014, 0.035, 0.14, 0.034, ridge, 1, PLANK[1]));
   }
