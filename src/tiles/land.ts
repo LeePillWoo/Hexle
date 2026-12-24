@@ -9,11 +9,12 @@ import { stag } from '../items/beasts';
 import type { Rig } from '../items/rigs';
 import { buildModel } from '../items/models';
 import { emit } from '../audio/emitters';
-import { barnGeo, eruption, fruitStallGeo, palmGeo as PALM } from './extras';
-import { batch, inHex, lumpy, merge, paint, placed, prism, puffs, slope, smokeTex, vc, vcFlat, type Ctx } from './models';
+import { barnGeo, eruption, fruitStallGeo } from './extras';
+import { batch, inHex, lumpy, merge, paint, placed, puffs, slope, smokeTex, vc, vcFlat, type Ctx } from './models';
 import type { Kind } from './kinds';
 import { benchGeo, nightWindows, note, type Home, type Spot } from './life';
 import { HOUSES } from './house';
+import { bushGeo, keepGeo, lighthouseGeo, palmGeo, rockGeo, tentGeo, towerGeo, wallFor } from './landmarks';
 import { churchGeo, marketStallGeo, wellGeo } from './square';
 import { cut, withShade } from './shape';
 import { BROADLEAF, treeOf } from './trees';
@@ -43,12 +44,6 @@ const ladderGeo = merge(
 const deadTreeGeo = merge(
   paint(new THREE.CylinderGeometry(0.02, 0.04, 0.4, 6).translate(0, 0.2, 0), 0x3a2e28),
   ...[0, 1, 2].map(i => paint(new THREE.CylinderGeometry(0.008, 0.015, 0.18, 5).translate(0, 0.09, 0).rotateZ(0.7).rotateY(i * 2.1).translate(0, 0.25 + i * 0.05, 0), 0x3a2e28)),
-);
-const rockGeo = paint(lumpy(new THREE.IcosahedronGeometry(1, 1), 0.12), 0x9a968c);
-const bushGeo = merge(
-  paint(new THREE.IcosahedronGeometry(0.09, 1), 0x3f7f35),
-  paint(new THREE.IcosahedronGeometry(0.07, 1).translate(0.08, -0.01, 0.03), 0x4a8c3c),
-  paint(new THREE.IcosahedronGeometry(0.06, 1).translate(-0.06, -0.02, -0.05), 0x36722e),
 );
 const stemGeo = paint(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 4).translate(0, 0.045, 0), 0x4b8a36);
 const petalGeo = withShade(cut(paint(new THREE.IcosahedronGeometry(0.03, 1).scale(1, 0.55, 1).translate(0, 0.09, 0), 0xffffff), n => n.y < -0.55), paint(new THREE.IcosahedronGeometry(0.031, 0).scale(1, 0.55, 1).translate(0, 0.09, 0), 0), merge);
@@ -93,21 +88,6 @@ const scarecrowGeo = merge(
   paint(new THREE.IcosahedronGeometry(0.04, 1).translate(0, 0.41, 0), 0xe8d6a8),
   paint(new THREE.ConeGeometry(0.07, 0.06, 10).translate(0, 0.46, 0), 0xc9a24a),
 );
-// 디테일 부품 도우미: 상자, 두 점을 잇는 막대(밧줄·버팀대), 지붕 비탈의 기와 줄(용마루 높이 ridge, 비탈 높이 drop, 반폭 half)
-const B = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
-function seg(a: [number, number, number], b: [number, number, number], r: number, c: number) {
-  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), len = va.distanceTo(vb);
-  const g = new THREE.CylinderGeometry(r, r, len, 4).translate(0, len / 2, 0);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize())).translate(...a);
-  return paint(g, c);
-}
-const tentGeo = merge(
-  ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].flatMap(([sx, sz]) => [seg([sx * 0.2, 0.2, sz * 0.2], [sx * 0.42, 0, sz * 0.42], 0.003, 0xd8c8a0), B(0.012, 0.03, 0.012, sx * 0.42, 0.01, sz * 0.42, 0x6b4a2b)]),
-  paint(new THREE.BoxGeometry(0.09, 0.2, 0.008).translate(0, 0.1, 0).rotateY(0.7).translate(0.1, 0.02, 0.29), 0xd89050),
-  paint(new THREE.ConeGeometry(0.42, 0.5, 4).rotateY(Math.PI / 4).translate(0, 0.25, 0), 0xc07a3e),
-  paint(new THREE.BoxGeometry(0.16, 0.24, 0.01).translate(0, 0.12, 0.3).rotateX(-0.45), 0x7a4a24),  // 입구
-  paint(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 6).translate(0, 0.31, 0), 0x6b4a2b),
-);
 const campGeo = merge(
   ...[0, 1, 2, 3, 4, 5, 6].map(i => paint(new THREE.DodecahedronGeometry(0.045, 0).translate(Math.cos(i / 7 * 6.283) * 0.14, 0.02, Math.sin(i / 7 * 6.283) * 0.14), 0x8a867c)),
   ...[0, 1, 2].map(i => paint(new THREE.CylinderGeometry(0.018, 0.018, 0.2, 6).rotateZ(1.1).rotateY(i * 2.1).translate(0, 0.05, 0), 0x5a3a22)),
@@ -125,58 +105,7 @@ const barrelGeo = merge(
   paint(new THREE.CylinderGeometry(0.07, 0.07, 0.17, 14).translate(0, 0.085, 0), 0x8a5a33),
   ...[0.03, 0.14].map(y => paint(new THREE.CylinderGeometry(0.073, 0.073, 0.015, 14).translate(0, y, 0), 0x4a4a4a)),
 );
-// 야자수: 휜 줄기 + 늘어진 잎 + 열매
-const palmGeo = (() => {
-  const parts: THREE.BufferGeometry[] = [];
-  let x = 0, y = 0;
-  for (let i = 0; i < 6; i++) {
-    const r = 0.045 - i * 0.004;
-    parts.push(paint(new THREE.CylinderGeometry(r * 0.92, r, 0.13, 8).rotateZ(-0.05 - i * 0.04).translate(x, y + 0.065, 0), i % 2 ? 0x8a6a45 : 0x7a5c3a));
-    x += 0.013 + i * 0.006; y += 0.125;
-  }
-  for (let k = 0; k < 9; k++) {
-    const a = k / 9 * Math.PI * 2;
-    for (let s = 0; s < 2; s++) {
-      parts.push(paint(new THREE.ConeGeometry(0.06 - s * 0.02, 0.24, 4).rotateZ(-Math.PI / 2).scale(1, 0.18, 1)
-        .translate(0.12 + s * 0.22, 0, 0).rotateZ(-0.15 - s * 0.45).rotateY(a).translate(x, y, 0), s ? 0x3e9a3c : 0x2f8a34));
-    }
-  }
-  for (let k = 0; k < 3; k++) parts.push(paint(new THREE.IcosahedronGeometry(0.03, 1).translate(x + Math.cos(k * 2.1) * 0.04, y - 0.04, Math.sin(k * 2.1) * 0.04), 0x5a4020));
-  return merge(...parts);
-})();
-// 성: 둥근 탑(총안·고깔 지붕·깃발), 본채(네 귀퉁이 탑), 성벽 한 변(길이 R, 바닥 0.15 묻힘)
-const merlons = (r: number, y: number, n: number) => Array.from({ length: n }, (_, i) =>
-  paint(new THREE.BoxGeometry(0.06, 0.06, 0.06).translate(Math.cos(i / n * 6.283) * r, y, Math.sin(i / n * 6.283) * r), 0x8a8680));
-const towerGeo = merge(
-  ...[0.15, 0.3, 0.45].map(y => paint(new THREE.CylinderGeometry(0.14 + (0.6 - y) * 0.033, 0.14 + (0.6 - y) * 0.033, 0.015, 14).translate(0, y, 0), 0x8a8680)),
-  ...[0, 2.1, 4.2].map(a => B(0.014, 0.06, 0.02, 0, 0, 0, 0x2a2a30).rotateY(-a).translate(Math.cos(a) * 0.14, 0.48, Math.sin(a) * 0.14)),
-  B(0.06, 0.1, 0.02, 0, 0.05, 0.15, 0x6b4a2b), B(0.07, 0.11, 0.012, 0, 0.055, 0.148, 0x4a4a4a),
-  paint(new THREE.CylinderGeometry(0.13, 0.15, 0.6, 14).translate(0, 0.3, 0), 0x9a968e),
-  paint(new THREE.CylinderGeometry(0.16, 0.14, 0.06, 14).translate(0, 0.62, 0), 0x8a8680), ...merlons(0.14, 0.68, 8),
-  paint(new THREE.ConeGeometry(0.15, 0.22, 14).translate(0, 0.76, 0), 0x3f5f9f),
-  paint(new THREE.CylinderGeometry(0.006, 0.006, 0.2, 5).translate(0, 0.95, 0), 0x5a4a3a), paint(new THREE.BoxGeometry(0.08, 0.05, 0.005).translate(0.045, 1.01, 0), 0xd03a2f),
-  paint(new THREE.BoxGeometry(0.04, 0.06, 0.02).translate(0, 0.35, 0.145), 0x2a2a30),
-);
-const keepGeo = merge(
-  ...[0.17, 0.34].flatMap(y => [B(0.57, 0.014, 0.012, 0, y, 0.251, 0x8a8680), B(0.57, 0.014, 0.012, 0, y, -0.251, 0x8a8680), B(0.012, 0.014, 0.51, 0.281, y, 0, 0x8a8680), B(0.012, 0.014, 0.51, -0.281, y, 0, 0x8a8680)]),
-  ...[-0.14, 0.14].map(x => B(0.066, 0.096, 0.012, x, 0.32, 0.248, 0xd8d4cc)),
-  ...[-0.04, 0, 0.04].map(x => B(0.008, 0.18, 0.008, x, 0.09, 0.262, 0x3a3a3a)), ...[0.05, 0.11].map(y => B(0.12, 0.008, 0.008, 0, y, 0.262, 0x3a3a3a)),
-  ...[-0.14, 0.14].flatMap(x => [B(0.05, 0.13, 0.006, x, 0.18, 0.255, 0xc0322a), B(0.02, 0.02, 0.004, x, 0.2, 0.259, 0xe8c050)]),
-  paint(new THREE.BoxGeometry(0.56, 0.5, 0.5).translate(0, 0.25, 0), 0xa09c94),
-  ...[[-0.26, -0.23], [0.26, -0.23], [-0.26, 0.23], [0.26, 0.23]].flatMap(([x, z]) => [
-    paint(new THREE.CylinderGeometry(0.08, 0.09, 0.66, 10).translate(x, 0.33, z), 0x9a968e), paint(new THREE.ConeGeometry(0.1, 0.16, 10).translate(x, 0.74, z), 0x3f5f9f)]),
-  ...merlons(0.2, 0.53, 12).map(g => g.scale(1.3, 1, 1.15)),
-  paint(new THREE.BoxGeometry(0.4, 0.06, 0.34).translate(0, 0.53, 0), 0x7a7670),
-  paint(new THREE.BoxGeometry(0.12, 0.18, 0.02).translate(0, 0.09, 0.25), 0x4a3a2a),
-  ...[-0.14, 0.14].map(x => paint(new THREE.BoxGeometry(0.05, 0.08, 0.02).translate(x, 0.32, 0.25), 0x2a2a30)),
-  paint(new THREE.CylinderGeometry(0.006, 0.006, 0.3, 5).translate(0, 0.7, 0), 0x5a4a3a), paint(new THREE.BoxGeometry(0.1, 0.06, 0.005).translate(0.055, 0.8, 0), 0xd03a2f),
-);
-const wallGeo = merge(
-  B(R, 0.02, 0.105, 0, 0.12, 0, 0x8a8680), B(R, 0.02, 0.105, 0, 0.3, 0, 0x8a8680),
-  ...[-0.3, 0, 0.3].map(x => B(0.014, 0.06, 0.104, x, 0.22, 0, 0x2a2a30)),
-  paint(new THREE.BoxGeometry(R, 0.57, 0.1).translate(0, 0.135, 0), 0x9a968e),
-  ...[-0.45, -0.27, -0.09, 0.09, 0.27, 0.45].map(x => paint(new THREE.BoxGeometry(0.09, 0.08, 0.12).translate(x, 0.46, 0), 0x8a8680)),
-);
+const wallGeo = wallFor(R), ROCK = 0x9a968c;
 // ── 배치 도우미 ──
 // 활엽수 세 종을 한 번에 쌓는다. 자리마다 종이 정해져 있다
 function groves() {
@@ -231,7 +160,7 @@ function glade(ctx: Ctx, h: Hex) {
   const stones = batch(rockGeo, vcFlat), reeds = batch(reedGeo), lilies = batch(lilyGeo), bushes = batch(bushGeo);
   const stems = batch(stemGeo), petals = batch(petalGeo), deer = [batch(DEER[0]), batch(DEER[1])];
   const around = (r0: number, r1: number) => { const a = rnd() * Math.PI * 2, r = r0 + rnd() * (r1 - r0); return { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r, a }; };
-  for (let i = 0; i < 11; i++) { const p = around(0.44, 0.54); stones.push(p.x, heightFast(p.x, p.z), p.z, 0.03 + rnd() * 0.04, rnd() * 6); }
+  for (let i = 0; i < 11; i++) { const p = around(0.44, 0.54); stones.push(p.x, heightFast(p.x, p.z), p.z, 0.03 + rnd() * 0.04, rnd() * 6, ROCK); }
   for (let i = 0; i < 7; i++) { const p = around(0.4, 0.47); reeds.push(p.x, heightFast(p.x, p.z), p.z, 0.8 + rnd() * 0.5, rnd() * 6); }
   for (let i = 0; i < 5; i++) { const p = around(0, 0.28); lilies.push(p.x, y0 + 0.016, p.z, 0.7 + rnd() * 0.6, rnd() * 6); }
   const COLORS = [0xffffff, 0xffd84d, 0xff9ec4, 0xc9a2ff].map(k => new THREE.Color(k));
@@ -469,7 +398,7 @@ function mountainDecor(ctx: Ctx, comp: Hex[]) {
     const rnd = rng(seedOf(h) + 31), c = toWorld(h);
     for (let i = 0; i < 7; i++) {
       const p = inHex(rnd, 0.05), x = c.x + p.x, z = c.z + p.z, y = heightFast(x, z);
-      if (y > 0.5 && y < 2.1) rocks.push(x, y, z, 0.03 + rnd() * 0.05, rnd() * 6);   // 눈 덮인 곳엔 두지 않음
+      if (y > 0.5 && y < 2.1) rocks.push(x, y, z, 0.03 + rnd() * 0.05, rnd() * 6, ROCK);   // 눈 덮인 곳엔 두지 않음
     }
     if (comp.length >= 3) for (let i = 0; i < 8; i++) {      // 산맥 기슭엔 침엽수
       const p = inHex(rnd, 0.0), x = c.x + p.x, z = c.z + p.z, y = heightFast(x, z);
@@ -483,7 +412,8 @@ function grassDecor(ctx: Ctx, h: Hex) {
   const rnd = rng(seedOf(h) + 41), c = toWorld(h), rocks = batch(rockGeo, vcFlat), bushes = batch(bushGeo);
   for (let i = 0; i < 6; i++) {
     const p = inHex(rnd, 0.1), x = c.x + p.x, z = c.z + p.z, y = heightFast(x, z);
-    if (y > 0.4) (i < 3 ? rocks : bushes).push(x, y, z, i < 3 ? 0.04 + rnd() * 0.05 : 0.7 + rnd() * 0.6, rnd() * 6);
+    if (y <= 0.4) continue;
+    if (i < 3) rocks.push(x, y, z, 0.04 + rnd() * 0.05, rnd() * 6, ROCK); else bushes.push(x, y, z, 0.7 + rnd() * 0.6, rnd() * 6);
   }
   ctx.g.add(rocks.build(), bushes.build());
 }
@@ -499,7 +429,7 @@ function beachDecor(ctx: Ctx, h: Hex, palms = 3) {
 function islet(ctx: Ctx, h: Hex) {
   beachDecor(ctx, h, 2);
   const rnd = rng(seedOf(h) + 53), c = toWorld(h), rocks = batch(rockGeo, vcFlat);
-  for (let i = 0; i < 4; i++) { const p = inHex(rnd, 0.2), x = c.x + p.x, z = c.z + p.z, y = heightFast(x, z); if (y > 0.05) rocks.push(x, y, z, 0.04 + rnd() * 0.06, rnd() * 6); }
+  for (let i = 0; i < 4; i++) { const p = inHex(rnd, 0.2), x = c.x + p.x, z = c.z + p.z, y = heightFast(x, z); if (y > 0.05) rocks.push(x, y, z, 0.04 + rnd() * 0.06, rnd() * 6, ROCK); }
   ctx.g.add(rocks.build());
 }
 
@@ -523,7 +453,7 @@ function camp(ctx: Ctx, h: Hex) {
 export function lakeDecor(ctx: Ctx, lakes: Hex[]) {
   if (!lakes.length) return;
   // 일반 호수: 갈대·돌·연잎 / 빙판: 눈 쌓인 돌만 / 오아시스: 둘레에 야자수, 갈대·연잎
-  const stones = batch(rockGeo, vcFlat), reeds = batch(reedGeo), lilies = batch(lilyGeo), palms = batch(PALM, vcFlat);
+  const stones = batch(rockGeo, vcFlat), reeds = batch(reedGeo), lilies = batch(lilyGeo), palms = batch(palmGeo, vcFlat);
   for (const h of lakes) {
     const rnd = rng(seedOf(h) + 91), c = toWorld(h), type = lakeType.get(key(h)) ?? 'water';
     for (let i = 0; i < 40; i++) {
@@ -567,18 +497,8 @@ export const LAND_SINGLE: Partial<Record<Kind, (ctx: Ctx, h: Hex) => void>> = { 
 
 export function lighthouse(x: number, z: number) {
   const y = heightFast(x, z), b = y + 0.15;
-  const geo = merge(
-    paint(lumpy(new THREE.IcosahedronGeometry(0.45, 2), 0.1).scale(1, 0.6, 0.9).translate(0, -0.2, 0), 0x6a655e),
-    paint(new THREE.CylinderGeometry(0.2, 0.28, 1.4, 24).translate(0, 0.7, 0), 0xf2eee6),
-    ...[0, 0.5].map(k => paint(new THREE.CylinderGeometry(0.255 - k * 0.08, 0.27 - k * 0.08, 0.22, 24).translate(0, 0.3 + k, 0), 0xc0322a)),
-    paint(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 24).translate(0, 1.42, 0), 0x2a2a2a),
-    paint(new THREE.TorusGeometry(0.29, 0.008, 6, 32).rotateX(Math.PI / 2).translate(0, 1.52, 0), 0x2a2a2a),   // 난간
-    ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => paint(new THREE.BoxGeometry(0.01, 0.1, 0.01).translate(Math.cos(i * 0.785) * 0.29, 1.47, Math.sin(i * 0.785) * 0.29), 0x2a2a2a)),
-    ...[0.55, 0.95].map(yy => paint(new THREE.BoxGeometry(0.06, 0.1, 0.02).translate(0, yy, 0.25 - (yy - 0.55) * 0.08), 0x3d5a78)),
-    paint(new THREE.ConeGeometry(0.2, 0.25, 24).translate(0, 1.77, 0), 0xc0322a),
-  );
   const g = new THREE.Group();
-  g.add(placed(geo, x, b, z));
+  g.add(placed(lighthouseGeo, x, b, z));
   g.add(placed(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 16), x, b + 1.55, z, 1, 0,
     new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0xffc040, emissiveIntensity: 2 })));
   return g;

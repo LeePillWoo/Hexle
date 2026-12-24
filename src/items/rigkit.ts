@@ -53,3 +53,5 @@ export const quadBones = (head: V3, l: Legs, tail: V3) => [{ at: [0, 0, 0] as V3
 // 다리 한 짝: 위가 굵고 아래가 가늘다, 발은 앞으로 조금 나온다
 export const leg = (h: number, top: number, low: number, c: number, foot: number, fr = low * 1.25, fh = h * 0.18) => merge2(post([[fh * 0.6, low, low * 1.05], [h * 0.62, low * 1.12 + (top - low) * 0.12, low * 1.2 + (top - low) * 0.15], [h * 1.12, top, top * 1.15]], low * 0.4, c), post([[0, fr * 1.15, fr], [fh, low * 1.05, low * 1.1]], low * 0.4, foot).translate(low * 0.25, 0, 0));
 export const onLegs = (l: Legs, g: () => THREE.BufferGeometry, back = g) => legAt(l).flatMap(([x, , z], i) => on(2 + i, (i < 2 ? g() : back()).translate(x, 0, z)));
+// 뼈 없이 서 있는 모습: 묶어 그리는 타일용
+export function statue(d: Def) { const g = d.geo(); g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight'); return g; }

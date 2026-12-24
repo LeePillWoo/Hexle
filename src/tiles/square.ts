@@ -2,9 +2,9 @@
 import * as THREE from 'three';
 import { arch, B, cyl, gable, mixC, rod, spire, under } from './build';
 import { merge, paint } from './models';
-import { cut, faceted, hull, slab, withShade, type V3 } from './shape';
+import { faceted, hull, slab, withShade, type V3 } from './shape';
 
-const WALL = 0xf4ede0, STONE = [0xb0a898, 0xc0b8a8, 0xa39b8c], SLATE = 0x7a4a3a, WOOD = 0x6b4a2b, OAK = 0x8a5c38, GOLD = 0xe0b83c;
+const WALL = 0xf4ede0, STONE = [0xb0a898, 0xc0b8a8, 0xa39b8c], SLATE = 0x96604c, WOOD = 0x6b4a2b, OAK = 0x8a5c38, GOLD = 0xe0b83c;
 // 색유리 창: 돌 틀, 어두운 납선, 세 색 유리
 const glass = (h: number, cols: number[]) => merge(arch(0.044, h + 0.018, 0.016, 0xd8d0c0), arch(0.031, h, 0.022, 0x2f4a6a).translate(0, 0.006, 0),
   ...cols.map((c, i) => B(0.024, h * 0.17, 0.024, (i % 2 ? 0.0135 : -0.0135), 0.03 + Math.floor(i / 2) * h * 0.21, 0, c)), B(0.104, 0.012, 0.034, 0, -0.004, 0.006, 0xc8c0b0));

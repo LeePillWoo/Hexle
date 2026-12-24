@@ -6,11 +6,12 @@ import { heightFast } from '../world/terrain';
 import { makeSchool } from '../items/models';
 import { emit } from '../audio/emitters';
 import type { SeaKind } from './kinds';
+import { boulder } from './landmarks';
 import { batch, bubbleTex, glowMat, inHex, lumpy, merge, paint, placed, puffs, slope, swayMat, vc, vcFlat, type Ctx } from './models';
 
 // ── 모델 (흰색으로 칠한 것은 인스턴스 색으로 물들인다) ──
 const W = 0xffffff;
-const rockGeo = paint(lumpy(new THREE.IcosahedronGeometry(1, 1), 0.12), 0x9a968c);
+const rockGeo = boulder(4, 0x9a968c);
 const branchCoral = merge(
   paint(new THREE.CylinderGeometry(0.02, 0.03, 0.18, 7).translate(0, 0.09, 0), W),
   ...[0, 1, 2, 3, 4, 5].flatMap(i => {

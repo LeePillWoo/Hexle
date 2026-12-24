@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { rng } from '../core/noise';
 import { merge, paint } from './models';
-import { cut, plate, type V3 } from './shape';
+import { cut, faceted, plate, type V3 } from './shape';
 
 export const B = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
 export const cyl = (r0: number, r1: number, h: number, x: number, y: number, z: number, c: number, seg = 8) => paint(new THREE.CylinderGeometry(r0, r1, h, seg).translate(x, y, z), c);
@@ -33,7 +33,7 @@ export const arch = (w: number, h: number, th: number, c: number) => plate([[0, 
 // 층진 고깔 지붕: 치마를 겹친 것처럼 층마다 끝이 들린다
 export const spire = (r: number, h: number, tiers: number, seg: number, y: number, c: number) => merge(...Array.from({ length: tiers }, (_, i) => {
   const a = i / tiers, b = (i + 1.25) / tiers, r0 = r * (1 - a) * (i ? 1.07 : 1), r1 = Math.max(0.0008, r * (1 - Math.min(1, b)));
-  return paint(new THREE.CylinderGeometry(r1, r0, h * (Math.min(1, b) - a), seg, 1, i > 0).translate(0, y + h * (a + Math.min(1, b)) / 2, 0), i % 2 ? c : mixC(c, 0, 0.1));
+  return faceted(new THREE.CylinderGeometry(r1, r0, h * (Math.min(1, b) - a), seg, 1, i > 0).translate(0, y + h * (a + Math.min(1, b)) / 2, 0), i % 2 ? c : mixC(c, 0, 0.1));
 }));
 // 어긋난 돌: 벽면(+z)에 드문드문 도드라진 돌. w × h 넓이에 n 개
 export const stones = (w: number, h: number, n: number, seed: number, cols: number[], th = 0.008) => { const rnd = rng(seed); return merge(...Array.from({ length: n }, (_, i) => {

@@ -11,7 +11,7 @@ function limb(a: V3, b: V3, r0: number, r1: number, c = BARK) {
   return paint(new THREE.CylinderGeometry(r1, r0, len, 5).translate(0, len / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())).translate(...a), c);
 }
 // 잎 덩어리: 위는 평평하게 솟고 밑은 납작하게 잘린 칠각 껍질. 햇빛 받는 윗면은 밝고 밑은 어둡다
-function clump(x: number, y: number, z: number, r: number, h: number, seed: number, cols: [number, number, number]) {
+export function clump(x: number, y: number, z: number, r: number, h: number, seed: number, cols: [number, number, number]) {
   const rnd = rng(seed), n = 7, a0 = rnd() * 6, wob = Array.from({ length: n }, () => 0.86 + rnd() * 0.3);
   const ring = (yy: number, rr: number, tw: number) => Array.from({ length: n }, (_, k) => { const a = a0 + (k + tw) / n * Math.PI * 2, w = rr * wob[k]; return [x + Math.cos(a) * w, y + yy + (wob[(k + 3) % n] - 1) * h * 0.35, z + Math.sin(a) * w] as V3; });
   return hull([ring(-h * 0.42, r * 0.62, 0), ring(-h * 0.12, r, 0.25), ring(h * 0.24, r * 0.86, 0.5), ring(h * 0.52, r * 0.42, 0.75)], nn => nn.y > 0.62 ? cols[0] : nn.y > -0.15 ? cols[1] : cols[2]);
