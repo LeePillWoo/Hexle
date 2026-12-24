@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { glowMat, merge, paint, vcFlat } from '../tiles/models';
 import type { ItemKind } from './kinds';
+import { buildRig, isRigged } from './rigs';
 
 type Geo = 'sph' | 'ico' | 'box' | 'cyl' | 'cone' | 'fin' | 'tfin' | 'hfin' | 'spike' | 'disc' | 'torus' | 'ring' | 'arc' | 'cap' | 'hcap' | 'half';
 const GEO: Record<Geo, () => THREE.BufferGeometry> = {
@@ -52,15 +53,8 @@ const ring8 = (n: number, f: (a: number, i: number) => Part[]) => Array.from({ l
 // 방향 (dx,dy,dz) 를 향하는 spike 회전값
 const aim = (dx: number, dy: number, dz: number): V3 => [0, -Math.atan2(dz, dx), Math.asin(dy / Math.hypot(dx, dy, dz))];
 
-const MODELS: Record<ItemKind, () => Part[]> = {
+const MODELS: Partial<Record<ItemKind, () => Part[]>> = {   // 관절이 있는 동물(양·돌고래)은 rigs.ts 에 있다
   // ── 땅 ──
-  sheep: () => [
-    ...([[0, 0.15, 0, 0.09], [0.06, 0.16, 0.03, 0.07], [-0.06, 0.15, -0.03, 0.075], [0.05, 0.15, -0.04, 0.065], [-0.05, 0.17, 0.04, 0.065], [0, 0.21, 0, 0.065], [-0.11, 0.16, 0, 0.04]] as const)
-      .map(([x, y, z, r]) => P('ico', 0xf4f1ea, [x, y, z], r)),
-    P('sph', 0x3a3330, [0.14, 0.18, 0], [0.045, 0.042, 0.036]), P('ico', 0xf4f1ea, [0.13, 0.225, 0], 0.03),
-    P('sph', 0x3a3330, [0.13, 0.19, 0.045], [0.022, 0.01, 0.012]), P('sph', 0x3a3330, [0.13, 0.19, -0.045], [0.022, 0.01, 0.012]),
-    ...eyes(0.172, 0.195, 0.018, 0.006), ...legs(0x3a3330, [0.07, -0.07], [0.04, -0.04], 0.045, 0.09, 0.013),
-  ],
   cat: () => [
     P('sph', 0xe9973f, [0, 0.075, 0], [0.09, 0.05, 0.045]), P('sph', 0xf7d9b0, [0.02, 0.06, 0], [0.07, 0.035, 0.038]),
     P('sph', 0xe9973f, [0.1, 0.125, 0], [0.045, 0.042, 0.045]), P('sph', 0xf7d9b0, [0.135, 0.11, 0], [0.02, 0.016, 0.022]), P('sph', PINK, [0.155, 0.118, 0], 0.006),
@@ -217,11 +211,6 @@ const MODELS: Record<ItemKind, () => Part[]> = {
     P('box', 0x6b4a2b, [0.18, 0.07, 0], [0.03, 0.02, 0.32]), P('box', 0x6b4a2b, [-0.18, 0.07, 0], [0.03, 0.02, 0.32]),
     P('cyl', 0x6b4a2b, [0, 0.3, 0], [0.012, 0.5, 0.012]), P('fin', 0xf2e6c8, [0.02, 0.33, 0], [0.004, 0.3, 0.14]),
   ],
-  dolphin: () => [
-    P('sph', 0x6f8fa8, [0, 0, 0], [0.26, 0.07, 0.075]), P('sph', 0xd8e4ec, [0.02, -0.025, 0], [0.22, 0.045, 0.06]), P('cone', 0x6f8fa8, [0.28, -0.01, 0], [0.035, 0.08, 0.03], [0, 0, -Math.PI / 2]),
-    P('fin', 0x6f8fa8, [-0.02, 0.095, 0], [0.05, 0.09, 0.01], [0, 0, 0.35]), P('hfin', 0x6f8fa8, [0.08, -0.04, 0.09], [0.07, 0.07, 0.008], [0, Math.PI / 2, 0]), P('hfin', 0x6f8fa8, [0.08, -0.04, -0.09], [0.07, 0.07, 0.008], [0, -Math.PI / 2, 0]),
-    P('hfin', 0x6f8fa8, [-0.32, 0.01, 0], [0.1, 0.14, 0.01]), ...eyes(0.2, 0.02, 0.055, 0.009),
-  ],
   whale: () => [
     P('sph', 0x2d4a6a, [0, 0, 0], [0.42, 0.14, 0.15]), P('sph', 0xdfe8ee, [0.04, -0.05, 0], [0.34, 0.09, 0.12]), P('sph', 0x2d4a6a, [0.3, 0.03, 0], [0.16, 0.11, 0.13]),
     P('fin', 0x2d4a6a, [-0.12, 0.14, 0], [0.04, 0.05, 0.01]), P('hfin', 0x2d4a6a, [0.1, -0.06, 0.17], [0.09, 0.14, 0.01], [0, Math.PI / 2, 0]), P('hfin', 0x2d4a6a, [0.1, -0.06, -0.17], [0.09, 0.14, 0.01], [0, -Math.PI / 2, 0]),
@@ -332,7 +321,7 @@ const MODELS: Record<ItemKind, () => Part[]> = {
   ],
 };
 
-export const buildModel = (kind: ItemKind) => buildParts(MODELS[kind]());
+export const buildModel = (kind: ItemKind) => isRigged(kind) ? buildRig(kind) : buildParts(MODELS[kind]!());
 
 // 물고기 떼: 작은 물고기 n 마리가 원을 그리며 돈다. update(t) 로 매 프레임 위치 갱신 (그룹 원점 기준)
 const tinyFish = merge(paint(new THREE.SphereGeometry(1, 8, 6).scale(0.03, 0.012, 0.008), 0xffffff),
