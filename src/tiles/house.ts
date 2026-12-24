@@ -22,8 +22,8 @@ const tile = (g: THREE.BufferGeometry, side: number) => cut(g, n => n.z * side <
 
 export function houseGeo(o: HouseLook, state: HouseState = 'whole') {
   const rnd = rng(o.seed * 131 + 7), burnt = state === 'burnt', hurt = state !== 'whole', H = o.tall ? TALL : 0, wh = 0.28 + H, ridge = 0.8 + H;
-  const char = (c: number, k: number) => hurt ? mix(c, SOOT, burnt ? k : k * 0.3) : c;
-  const wall = char(o.wall, 0.62), beam = char(BEAM, 0.7), roof = char(o.roof, 0.8), dark = mix(roof, 0x000000, 0.16), light = new THREE.Color(roof).multiplyScalar(1.16).getHex();
+  const char = (c: number, k: number) => hurt ? mix(c, SOOT, burnt ? k : k * 0.2) : c;
+  const wall = char(o.wall, 0.5), beam = char(BEAM, 0.7), roof = char(o.roof, 0.93), dark = mix(roof, 0x000000, burnt ? 0.3 : 0.09), light = new THREE.Color(roof).multiplyScalar(1.09).getHex();
   const parts: THREE.BufferGeometry[] = [];
   // 돌 기초: 크기가 조금씩 다른 돌
   parts.push(B(0.46, 0.05, 0.38, 0, 0.025, 0, 0x7a756c));
@@ -67,7 +67,7 @@ export function houseGeo(o: HouseLook, state: HouseState = 'whole') {
     ...[0, 1, 2, 3, 4].map(i => B(0.041, 0.014, 0.1, -0.082 + i * 0.041, 0, 0, i % 2 ? roof : light).rotateX(0.42).translate(0, 0.298, 0.222)), ...[-1, 1].map(s => B(0.01, 0.06, 0.01, 0, 0, 0, beam).rotateX(-0.75).translate(s * 0.078, 0.275, 0.208)),
     B(0.17, 0.022, 0.07, 0.004, 0.011, 0.234, 0x9a958a), B(0.12, 0.03, 0.036, 0, 0.034, 0.212, 0xa8a294));
   // 지붕: 두꺼운 널 위에 기와 다섯 줄. 줄마다 아래 끝이 들려 층이 지고, 장마다 길이가 어긋난다
-  const holed = (x: number, u: number, s: number) => hurt && s > 0 && Math.hypot((x - 0.05) / 0.15, (u - 0.2) / 0.14) < 1 + 0.25 * Math.sin(x * 40 + u * 25);
+  const holed = (x: number, u: number, s: number, k = 1) => hurt && s > 0 && Math.hypot((x - 0.05) / 0.15, (u - 0.2) / 0.14) < k + 0.25 * Math.sin(x * 40 + u * 25);
   const ROWS = 5, COLS = 7, tw = 0.55 / COLS;
   for (const s of [-1, 1]) {
     const deck = mix(roof, 0x000000, 0.4);
@@ -75,7 +75,7 @@ export function houseGeo(o: HouseLook, state: HouseState = 'whole') {
     for (let r = 0; r < ROWS; r++) for (let k = 0; k < COLS; k++) {
       const x = -0.275 + (k + 0.5) * tw, u = 0.012 + r * (LEN - 0.012) / ROWS, j = rnd(), c = j < 0.2 ? dark : j > 0.86 ? light : roof;
       if (holed(x, u + 0.05, s)) continue;
-      parts.push(tile(onRoof(tw - 0.0015, LEN / ROWS + 0.012 + (rnd() - 0.4) * 0.018, 0.017, x, u, 0.017, ridge, s, burnt && s > 0 && holed(x, u + 0.05, 1) ? SOOT : c, 0.09), s));
+      parts.push(tile(onRoof(tw - 0.0015, LEN / ROWS + 0.012 + (rnd() - 0.4) * 0.018, 0.017, x, u, 0.017, ridge, s, burnt && s > 0 && holed(x, u + 0.05, 1, 1.75) ? 0x1c1716 : c, 0.09), s));
     }
     for (const sx of [-1, 1]) parts.push(onRoof(0.018, LEN + 0.012, 0.042, sx * 0.277, 0.002, 0.012, ridge, s, char(o.timber ? BEAM : 0xe8e0d0, 0.65)));   // 박공널
   }
@@ -87,6 +87,13 @@ export function houseGeo(o: HouseLook, state: HouseState = 'whole') {
     parts.push(onRoof(0.3, 0.32, 0.006, 0.04, 0.05, 0.0085, ridge, 1, 0x3a2a20));
     for (let i = 0; i < 5; i++) parts.push(onRoof(0.046, 0.3 + rnd() * 0.05, 0.014, -0.075 + i * 0.053 + (i > 2 ? 0.012 : 0), 0.045 + rnd() * 0.025, 0.02 + (i % 2) * 0.006, ridge, 1, PLANK[i % 3]).translate(0, 0, 0));
     parts.push(onRoof(0.3, 0.028, 0.014, 0.035, 0.14, 0.034, ridge, 1, PLANK[1]));
+  }
+  if (hurt) {   // 벽 위쪽 그을음: 처마 밑에서 들쭉날쭉 내려온다. 고치는 동안에는 옅게 남는다
+    const jag = rng(o.seed + 40), soot = mix(wall, SOOT, burnt ? 0.86 : 0.3);
+    for (const s of [-1, 1]) { let a = 0.05 + jag() * 0.05; for (let i = 0; i < 8; i++) { const b = 0.03 + jag() * 0.1, x0 = -0.218 + i * 0.0545, x1 = x0 + 0.0545; parts.push(hull([0.1795, 0.1825].map(z => [[x0, eave, s * z], [x1, eave, s * z], [x1, eave - b, s * z], [x0, eave - a, s * z]] as V3[]), soot)); a = b; } }
+    for (const s of [-1, 1]) parts.push(hull([0.2195, 0.2215].map(x => [[s * x, ridge - 0.035, 0], [s * x, eave, 0.178], [s * x, eave - 0.05, 0.12], [s * x, eave - 0.01, 0.05], [s * x, eave - 0.07, -0.02], [s * x, eave - 0.02, -0.1], [s * x, eave, -0.178]] as V3[]), soot));
+    // 창가 화분: 까맣게 탄 상자와 꺾인 줄기. 고치기 시작하면 빈 흙에 새싹만 있다
+    for (const x of [-0.14, 0.14]) parts.push(B(0.1, 0.025, 0.03, x, 0.148, 0.215, burnt ? 0x2e2420 : 0x6e4e32), ...[-0.03, 0, 0.03].map((d, i) => B(0.004, burnt ? 0.022 : 0.012, 0.004, 0, 0.008, 0, burnt ? 0x3a2c22 : 0x6a9a4a).rotateZ((i - 1) * 0.7).rotateX(burnt ? 0.6 : 0).translate(x + d, 0.16, 0.215)));
   }
   // 굴뚝: 돌을 쌓고 갓을 씌웠다
   const cy = ridge - 0.17;

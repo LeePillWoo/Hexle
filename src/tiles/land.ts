@@ -7,11 +7,12 @@ import { rng, seedOf } from '../core/noise';
 import { farmInside, heightFast, LAKE_Y, lakeType, roadDist, surfaceAt, volcanoSize } from '../world/terrain';
 import { buildModel } from '../items/models';
 import { emit } from '../audio/emitters';
-import { barnGeo, eruption, fruitStallGeo, marketStallGeo, palmGeo as PALM } from './extras';
+import { barnGeo, eruption, fruitStallGeo, palmGeo as PALM } from './extras';
 import { batch, inHex, lumpy, merge, paint, placed, prism, puffs, slope, smokeTex, vc, vcFlat, type Ctx } from './models';
 import type { Kind } from './kinds';
 import { benchGeo, nightWindows, note, type Home, type Spot } from './life';
 import { HOUSES } from './house';
+import { churchGeo, marketStallGeo, wellGeo } from './square';
 import { cut, withShade } from './shape';
 import { BROADLEAF, treeOf } from './trees';
 
@@ -113,37 +114,6 @@ function seg(a: [number, number, number], b: [number, number, number], r: number
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize())).translate(...a);
   return paint(g, c);
 }
-const tiles = (len: number, ridge: number, drop: number, half: number, c: number, x = 0) => [0.3, 0.55, 0.8].flatMap(f => [-1, 1].map(s =>
-  B(len, 0.008, 0.012, 0, 0, 0, c).rotateX(s * Math.atan2(half, drop)).translate(x, ridge - drop * f + 0.004, s * (half * f + 0.005))));
-const churchGeo = merge(
-  ...[-0.1, 0.12, 0.27].flatMap(x => [B(0.04, 0.3, 0.05, x, 0.2, 0.205, 0xd8d0c0), B(0.04, 0.3, 0.05, x, 0.2, -0.205, 0xd8d0c0)]),   // 버팀벽
-  B(0.66, 0.026, 0.026, 0, 0.88, 0, 0x4e3428), ...tiles(0.65, 0.88, 0.48, 0.277, 0x5a3a2e),
-  B(0.16, 0.24, 0.012, 0.05, 0.17, 0.192, 0x5a3a22), paint(new THREE.CylinderGeometry(0.08, 0.08, 0.012, 12, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0.05, 0.29, 0.192), 0x5a3a22),
-  B(0.26, 0.03, 0.09, 0.05, 0.015, 0.25, 0xa8a398), B(0.2, 0.03, 0.05, 0.05, 0.045, 0.23, 0xa8a398),   // 계단
-  ...[-0.15, 0.22].map(x => B(0.09, 0.16, 0.01, x, 0.26, 0.196, 0xe8e2d4)),                             // 창틀
-  ...[[0, 0.105], [0.105, 0]].map(([x, z]) => B(x ? 0.012 : 0.08, 0.1, z ? 0.012 : 0.08, -0.34 + x, 0.6, z, 0x2a2a30)),   // 종탑 창
-  paint(new THREE.SphereGeometry(0.035, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI).translate(-0.34, 0.62, 0), 0xd8b040),   // 종
-  paint(new THREE.BoxGeometry(0.62, 0.06, 0.42).translate(0, 0.03, 0), 0x8f8a80),
-  paint(new THREE.BoxGeometry(0.58, 0.36, 0.38).translate(0, 0.24, 0), 0xf4ede0),
-  paint(prism(0.32, 0.64).translate(0, 0.56, 0), 0x6e4a3a),
-  paint(new THREE.BoxGeometry(0.2, 0.62, 0.2).translate(-0.34, 0.37, 0), 0xf4ede0),      // 종탑
-  paint(new THREE.ConeGeometry(0.16, 0.36, 4).rotateY(Math.PI / 4).translate(-0.34, 0.86, 0), 0x6e4a3a),
-  paint(new THREE.BoxGeometry(0.012, 0.12, 0.012).translate(-0.34, 1.1, 0), 0xe0c060),
-  paint(new THREE.BoxGeometry(0.06, 0.012, 0.012).translate(-0.34, 1.12, 0), 0xe0c060),
-  paint(new THREE.BoxGeometry(0.12, 0.2, 0.02).translate(0.05, 0.16, 0.2), 0x7a5432),
-  ...[-0.15, 0.22].map(x => paint(new THREE.BoxGeometry(0.07, 0.14, 0.02).translate(x, 0.26, 0.2), 0x6d8fc0)),
-  paint(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12).rotateX(Math.PI / 2).translate(-0.34, 0.5, 0.105), 0x6d8fc0),
-);
-const wellGeo = merge(
-  ...Array.from({ length: 10 }, (_, i) => B(0.06, 0.035, 0.04, 0, 0, 0, i % 2 ? 0x8a857a : 0xa09a8e).rotateY(-i * Math.PI / 5).translate(Math.cos(i * Math.PI / 5) * 0.145, 0.135, Math.sin(i * Math.PI / 5) * 0.145)),
-  seg([0, 0.3, 0], [0, 0.2, 0], 0.003, 0xc8b890), paint(new THREE.CylinderGeometry(0.025, 0.02, 0.04, 8).translate(0, 0.18, 0), 0x8a6038),
-  B(0.36, 0.02, 0.02, 0, 0.55, 0, 0x7a3a2a),
-  paint(new THREE.CylinderGeometry(0.14, 0.15, 0.14, 16, 1, true).translate(0, 0.07, 0), 0x9a958a),
-  paint(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 16).translate(0, 0.1, 0), 0x2f5a7a),
-  ...[-0.12, 0.12].map(x => paint(new THREE.BoxGeometry(0.025, 0.3, 0.025).translate(x, 0.22, 0), 0x6b4a2b)),
-  paint(prism(0.15, 0.34).translate(0, 0.4, 0), 0xa04a35),
-  paint(new THREE.CylinderGeometry(0.015, 0.015, 0.26, 6).rotateZ(Math.PI / 2).translate(0, 0.3, 0), 0x6b4a2b),
-);
 const tentGeo = merge(
   ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].flatMap(([sx, sz]) => [seg([sx * 0.2, 0.2, sz * 0.2], [sx * 0.42, 0, sz * 0.42], 0.003, 0xd8c8a0), B(0.012, 0.03, 0.012, sx * 0.42, 0.01, sz * 0.42, 0x6b4a2b)]),
   paint(new THREE.BoxGeometry(0.09, 0.2, 0.008).translate(0, 0.1, 0).rotateY(0.7).translate(0.1, 0.02, 0.29), 0xd89050),

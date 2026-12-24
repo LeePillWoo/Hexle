@@ -48,6 +48,7 @@ export function homeOnRay(ray: THREE.Ray) {
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const TINT = { burn: new THREE.Color(0x5a4c44), mud: new THREE.Color(0xb8966a) }, WHITE = new THREE.Color(0xffffff), tmpC = new THREE.Color();
+export const damageOf = (h: { x: number; z: number }) => damages.get(hk(h));
 function tint(h: Ruin | undefined, d?: Damage) {
   const at = h?.obj?.userData.inst as { inst: THREE.InstancedMesh; i: number } | undefined;
   if (!at) return;

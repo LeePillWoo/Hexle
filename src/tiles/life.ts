@@ -11,7 +11,7 @@ import { buildModel, makeSchool } from '../items/models';
 import type { ItemKind } from '../items/kinds';
 import type { Rig } from '../items/rigs';
 import { clock, isNight } from '../world/clock';
-import { damages, douse, fires, flood, floodPhase, rainAt, shocks, waterAt, type Damage, type Shock } from '../world/powers';
+import { damageOf, damages, douse, fires, flood, floodPhase, rainAt, shocks, waterAt, type Damage, type Shock } from '../world/powers';
 import { bubbleTex, glowMat, inHex, merge, paint, puffs, slope, smokeTex, vc, vcFlat, weld, type Ctx } from './models';
 import { BODY, JOINT } from './people';
 import { TALL } from './house';
@@ -91,7 +91,7 @@ const TOOL = {
   lamp: merge(cyl(0.006, 0.006, 0.02, 0, -0.012, 0.006, 0x3a3a3a, 6), ball(0.006, 0, -0.012, 0.018, 0xffe08a)),
 };
 export type Tool = keyof typeof TOOL;
-const SKIN = [0xf1c9a5, 0xd9a47a, 0xa8714a, 0xf6d7bd, 0xe0b48c];
+const SKIN = [0xe8b088, 0xd09468, 0xa06a44, 0xeebb98, 0xd8a47a];
 const SHIRT = [0xc0563f, 0x3f6fa0, 0x6a9a4a, 0xd9a83a, 0x8a4f9e, 0xe8e2d4, 0x2f8a8a, 0xd97a8a];
 const PANTS = [0x4a4038, 0x3a4a6a, 0x5a4a3a, 0x2f3a2f, 0x6a5a4a];
 const HAIR = [0x3a2a1e, 0x6b4a2b, 0xc89a4a, 0x1e1a18, 0xa0522d];
@@ -115,6 +115,7 @@ const LOOK: Record<string, Look> = {
 // 집 소품 (집 기준 좌표: 문이 +z, 지붕 크기 1 기준)
 const flowerBox = merge(...[-0.14, 0.14].flatMap(x => [box(0.1, 0.025, 0.03, x, 0.148, 0.215, 0x8a6038),   // 앞 창 둘 아래
   ...[0xe05a7a, 0xf0c040, 0xd04040].map((c, i) => ball(0.013, x - 0.03 + i * 0.03, 0.168, 0.215, c))]));
+const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
 const mailbox = merge(box(0.01, 0.09, 0.01, 0.21, 0.045, 0.3, 0x6b4a2b), box(0.03, 0.026, 0.045, 0.21, 0.1, 0.3, 0xb03a2e));
 const woodpile = merge(...[[-0.03, 0.012], [0, 0.012], [0.03, 0.012], [-0.015, 0.035], [0.015, 0.035], [0, 0.058]].map(([x, y]) =>
   paint(new THREE.CylinderGeometry(0.013, 0.013, 0.13, 6).rotateX(Math.PI / 2).translate(0.32 + x, y, -0.05), 0x8a5a33)));
@@ -278,7 +279,7 @@ function crowd(k: Kit) {
     M.torso.setColorAt(i, shirt); M.dress.setColorAt(i, shirt);
     for (const j of [2 * i, 2 * i + 1]) { M.upper.setColorAt(j, shirt); M.fore.setColorAt(j, sleeve); M.thigh.setColorAt(j, pants); M.shin.setColorAt(j, pants); }
     M.head.setColorAt(i, skin);
-    const hair = new THREE.Color(f.role === 'elder' ? 0xdcdcd6 : pick(HAIR));
+    const hair = new THREE.Color(f.role === 'elder' ? 0xc4c8cc : pick(HAIR));
     M.hair.setColorAt(i, hair); M.bob.setColorAt(i, hair); M.beard.setColorAt(i, hair);
     const hatC = new THREE.Color(pick(look.hatColor ?? HATS));
     M.straw.setColorAt(i, hatC); M.helmet.setColorAt(i, hatC); M.beanie.setColorAt(i, hatC);
@@ -512,11 +513,12 @@ function villageScene(k: Kit) {
 
   // 집 소품: 창가 화분·우체통·장작더미·빨래줄·텃밭·창문 불빛·굴뚝 연기
   const cloths: THREE.Matrix4[] = [], clothCols: THREE.Color[] = [];
+  const boxes: { home: Home; m: THREE.Matrix4 }[] = [];
   let smoke = 0;
   town.homes.forEach((h, i) => {
     if (LOD.props < 1 && i % 2) return;
     const m = homeMat(h);
-    at(flowerBox, m);
+    boxes.push({ home: h, m });
     if (i % 3 === 0) at(mailbox, m);
     if (i % 2 === 0) at(woodpile, m);
     if (i % 3 === 1) {
@@ -531,6 +533,12 @@ function villageScene(k: Kit) {
       smoke++;
     }
   });
+  if (boxes.length) {   // 창가 화분: 불에 탄 집에서는 시든 화분(house.ts)으로 바뀌므로 감춘다
+    const fm = new THREE.InstancedMesh(weld(flowerBox, vc), vc, boxes.length);
+    g.add(fm);
+    let calm = false;
+    k.updates.push(() => { if (calm && !damages.size) return; calm = !damages.size; boxes.forEach(({ home, m }, i) => { const d = damageOf(home); fm.setMatrixAt(i, d?.kind === 'burn' ? GONE : m); }); fm.instanceMatrix.needsUpdate = true; });
+  }
   if (cloths.length) {   // 빨래: 바람에 흔들린다
     const cm = new THREE.InstancedMesh(clothGeo, vc, cloths.length), sw = new THREE.Matrix4(), out = new THREE.Matrix4();
     clothCols.forEach((c, i) => cm.setColorAt(i, c));

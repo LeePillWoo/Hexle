@@ -439,7 +439,6 @@ const stall = (awning: number) => merge(
   ...[0, 1, 2, 3, 4, 5].map(i => paint(new THREE.BoxGeometry(0.06, 0.012, 0.24).rotateX(0.35).translate(-0.15 + i * 0.06, 0.33, 0.02), i % 2 ? W : awning)),
 );
 export const fruitStallGeo = merge(stall(0xd8302a), ...[-0.1, 0, 0.1].flatMap(x => [box(0.08, 0.03, 0.1, x, 0.135, 0, 0xb08a52), ...[0, 1, 2].map(k => sph(0.016, x + (k - 1) * 0.022, 0.16, (k % 2) * 0.02 - 0.01, k === 1 ? 0x9ac040 : 0xd8302a, 5))]));
-export const marketStallGeo = [0x2f6fc0, 0x3a9a50, 0xf0a020, 0x8a50c0].map(c => merge(stall(c), ...[-0.1, 0, 0.1].map((x, i) => box(0.07, 0.03, 0.08, x, 0.135, 0, [0xf0d080, 0xc06a3a, 0x90c060][i]))));
 
 // ═════════ 화산 분화: 주기적으로 용암이 솟고, 비탈을 따라 흘러내린 뒤 은근히 붉게 식는다 ═════════
 const lavaVS = /* glsl */`
