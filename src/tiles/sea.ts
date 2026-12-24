@@ -7,6 +7,8 @@ import { makeSchool } from '../items/models';
 import { emit } from '../audio/emitters';
 import type { SeaKind } from './kinds';
 import { boulder } from './landmarks';
+import { archGeo, brokenColumn, columnGeo, gateGeo, hall, hullGeo, mastGeo, pagodaGeo, slabGeo, statueGeo } from './seamarks';
+import { plate } from './shape';
 import { batch, bubbleTex, glowMat, inHex, lumpy, merge, paint, placed, puffs, slope, swayMat, vc, vcFlat, type Ctx } from './models';
 
 // ── 모델 (흰색으로 칠한 것은 인스턴스 색으로 물들인다) ──
@@ -22,10 +24,9 @@ const branchCoral = merge(
 );
 const brainCoral = paint(lumpy(new THREE.IcosahedronGeometry(1, 2), 0.08).scale(0.12, 0.09, 0.11).translate(0, 0.07, 0), W);
 const fanCoral = merge(
-  paint(new THREE.CylinderGeometry(0.012, 0.018, 0.06, 6).translate(0, 0.03, 0), W),
-  paint(new THREE.BoxGeometry(0.2, 0.2, 0.008).translate(0, 0.14, 0), W),
-  paint(new THREE.BoxGeometry(0.12, 0.14, 0.008).rotateZ(-0.5).translate(0.09, 0.17, 0), W),
-  paint(new THREE.BoxGeometry(0.1, 0.12, 0.008).rotateZ(0.5).translate(-0.08, 0.16, 0), W),
+  paint(new THREE.CylinderGeometry(0.012, 0.018, 0.06, 5).translate(0, 0.03, 0), W),
+  plate([[0, 0.04], [0.075, 0.075], [0.125, 0.14], [0.105, 0.17], [0.12, 0.215], [0.07, 0.225], [0.05, 0.27], [0.005, 0.245], [-0.045, 0.28], [-0.07, 0.23], [-0.125, 0.22], [-0.105, 0.165], [-0.13, 0.13], [-0.075, 0.075]], 'z', 0, 0.009, W),
+  ...[-0.9, -0.45, 0, 0.45, 0.9].map(a => paint(new THREE.BoxGeometry(0.007, 0.17, 0.016).translate(0, 0.1, 0).rotateZ(a).translate(0, 0.05, 0), 0xd8d8d8)),
 );
 const tubeCoral = merge(...[0, 1, 2, 3, 4, 5].map(i => {
   const a = i * 1.05, r = 0.035 + (i % 2) * 0.02, h = 0.1 + (i * 37 % 10) * 0.012;
@@ -50,24 +51,6 @@ const urchinGeo = merge(paint(new THREE.SphereGeometry(0.04, 10, 8).translate(0,
   ...Array.from({ length: 24 }, (_, i) => { const y = 1 - (i / 23) * 1.8, r = Math.sqrt(1 - y * y), a = i * 2.399, dx = Math.cos(a) * r, dz = Math.sin(a) * r;
     return paint(new THREE.ConeGeometry(0.004, 0.06, 4).rotateZ(-Math.PI / 2).rotateZ(Math.asin(y)).rotateY(-Math.atan2(dz, dx)).translate(dx * 0.06, 0.04 + y * 0.06, dz * 0.06), 0x5a3070); }));
 const dollarGeo = paint(new THREE.CircleGeometry(0.04, 12).rotateX(-Math.PI / 2).translate(0, 0.005, 0), 0xf0ead8);
-const columnGeo = merge(paint(new THREE.BoxGeometry(0.14, 0.04, 0.14).translate(0, 0.02, 0), 0xb8b4a8), paint(new THREE.CylinderGeometry(0.05, 0.055, 0.5, 10).translate(0, 0.29, 0), 0xc4c0b4), paint(new THREE.BoxGeometry(0.14, 0.04, 0.14).translate(0, 0.56, 0), 0xb8b4a8));
-const brokenColumn = merge(paint(new THREE.BoxGeometry(0.14, 0.04, 0.14).translate(0, 0.02, 0), 0xb8b4a8), paint(new THREE.CylinderGeometry(0.05, 0.055, 0.22, 10).translate(0, 0.15, 0).rotateZ(0.18), 0xc4c0b4));
-const slabGeo = paint(new THREE.BoxGeometry(0.3, 0.04, 0.2).translate(0, 0.02, 0), 0xa8a49a);
-const statueGeo = merge(
-  paint(new THREE.BoxGeometry(0.26, 0.1, 0.26).translate(0, 0.05, 0), 0xa8a49a), paint(new THREE.CylinderGeometry(0.06, 0.08, 0.3, 8).translate(0, 0.25, 0), 0xc0bcb0),
-  paint(new THREE.BoxGeometry(0.16, 0.2, 0.1).translate(0, 0.5, 0), 0xc0bcb0), paint(new THREE.SphereGeometry(0.06, 8, 6).translate(0, 0.66, 0), 0xc0bcb0),
-  paint(new THREE.BoxGeometry(0.05, 0.18, 0.05).rotateZ(0.4).translate(0.12, 0.5, 0), 0xc0bcb0), paint(new THREE.BoxGeometry(0.05, 0.18, 0.05).translate(-0.1, 0.48, 0), 0xc0bcb0),
-);
-const archGeo = merge(columnGeo.clone().translate(-0.3, 0, 0), columnGeo.clone().translate(0.3, 0, 0), paint(new THREE.BoxGeometry(0.78, 0.08, 0.16).translate(0, 0.62, 0), 0xb8b4a8));
-// 난파선: 기울어진 선체, 부러진 돛대와 찢어진 돛
-const hullGeo = merge(
-  paint(new THREE.BoxGeometry(0.9, 0.3, 0.36).translate(0, 0.15, 0), 0x6a4a2a), paint(new THREE.ConeGeometry(0.18, 0.3, 4).rotateZ(-Math.PI / 2).rotateX(Math.PI / 4).translate(0.58, 0.15, 0), 0x6a4a2a),
-  paint(new THREE.BoxGeometry(0.86, 0.02, 0.32).translate(0, 0.31, 0), 0x8a6a3a), paint(new THREE.BoxGeometry(0.22, 0.14, 0.26).translate(-0.28, 0.38, 0), 0x6a4a2a),
-  ...[0.17, -0.17].map(z => paint(new THREE.BoxGeometry(0.9, 0.05, 0.02).translate(0, 0.34, z), 0x5a3a22)),
-  paint(new THREE.BoxGeometry(0.2, 0.1, 0.02).translate(0.2, 0.1, 0.19), 0x1a1a1a),   // 구멍
-);
-const mastGeo = merge(paint(new THREE.CylinderGeometry(0.02, 0.025, 0.9, 6).translate(0, 0.45, 0), 0x5a3a22), paint(new THREE.BoxGeometry(0.5, 0.025, 0.025).translate(0, 0.7, 0), 0x5a3a22),
-  paint(new THREE.BoxGeometry(0.4, 0.3, 0.006).translate(-0.05, 0.52, 0.01), 0xd8d0c0));
 const barrelGeo = merge(paint(new THREE.CylinderGeometry(0.07, 0.07, 0.17, 14).translate(0, 0.085, 0), 0x8a5a33), ...[0.03, 0.14].map(y => paint(new THREE.CylinderGeometry(0.073, 0.073, 0.015, 14).translate(0, y, 0), 0x4a4a4a)));
 const plankGeo = paint(new THREE.BoxGeometry(0.3, 0.02, 0.07).translate(0, 0.01, 0), 0x7a5a3a);
 const chestGeo = merge(paint(new THREE.BoxGeometry(0.14, 0.1, 0.1).translate(0, 0.05, 0), 0x8a5a33), paint(new THREE.BoxGeometry(0.14, 0.03, 0.1).rotateZ(1.0).translate(-0.06, 0.14, 0), 0x8a5a33),
@@ -77,36 +60,8 @@ const glowDot = paint(new THREE.SphereGeometry(0.025, 6, 5), W);
 const spireGeo = paint(lumpy(new THREE.ConeGeometry(0.1, 0.6, 6), 0.1).translate(0, 0.3, 0), 0x2e2e36);
 
 // ── 용궁 ──
-const JADE = 0x2f8f7a, RED = 0xb8352c, GOLD = 0xe0b040, WALL = 0xf2e8d8;
-// 네모 피라미드 지붕: 4각 원뿔을 45° 돌려 변을 축에 맞추고 가로세로를 따로 늘린다
-const roof = (w: number, d: number, h: number, c = JADE) => paint(new THREE.ConeGeometry(1, 1, 4).rotateY(Math.PI / 4).scale((w / 2) * Math.SQRT2, h, (d / 2) * Math.SQRT2), c);
-// 전각: 기단·붉은 기둥·벽·문·격자창·층층 지붕·용마루. 입구는 +z. { solid, glow } 두 지오메트리
-function hall(w: number, d: number, tiers: number) {
-  const parts: THREE.BufferGeometry[] = [
-    paint(new THREE.BoxGeometry(w + 0.3, 0.08, d + 0.3).translate(0, 0.04, 0), 0x8a9aa8), paint(new THREE.BoxGeometry(w + 0.1, 0.03, d + 0.1).translate(0, 0.095, 0), 0xa8b4bc),
-    paint(new THREE.BoxGeometry(w, 0.4, d).translate(0, 0.3, 0), WALL),
-    paint(new THREE.BoxGeometry(0.14, 0.24, 0.02).translate(0, 0.22, d / 2 + 0.01), 0x5a1f1a),
-    ...[-0.25, 0.25].map(k => paint(new THREE.BoxGeometry(0.12, 0.12, 0.02).translate(k * w, 0.3, d / 2 + 0.01), GOLD)),
-  ];
-  for (const x of [-1, -0.33, 0.33, 1]) for (const z of [-1, 1]) parts.push(paint(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 8).translate(x * w / 2, 0.3, z * d / 2 + z * 0.08), RED));
-  let y = 0.5, rw = w + 0.5, rd = d + 0.5;
-  for (let t = 0; t < tiers; t++) {
-    parts.push(roof(rw, rd, 0.22).translate(0, y, 0), paint(new THREE.BoxGeometry(rw * 0.55, 0.035, 0.05).translate(0, y + 0.22, 0), GOLD));
-    if (t < tiers - 1) { parts.push(paint(new THREE.BoxGeometry(rw * 0.55, 0.22, rd * 0.55).translate(0, y + 0.3, 0), WALL)); y += 0.42; rw *= 0.62; rd *= 0.62; }
-  }
-  parts.push(paint(new THREE.SphereGeometry(0.04, 8, 6).translate(0, y + 0.26, 0), GOLD));
-  const glow = merge(...[-0.4, 0.4].map(k => paint(new THREE.BoxGeometry(0.06, 0.08, 0.06).translate(k * w / 2, 0.36, d / 2 + 0.12), 0xffb080)));
-  return { solid: merge(...parts), glow };
-}
+const JADE = 0x2f8f7a;
 const HALL = { big: hall(1.2, 0.8, 2), mid: hall(0.9, 0.6, 1), small: hall(0.7, 0.5, 1) };
-const gateGeo = {
-  solid: merge(...[-0.3, 0.3].map(x => paint(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 8).translate(x, 0.275, 0), RED)),
-    paint(new THREE.BoxGeometry(0.8, 0.05, 0.08).translate(0, 0.55, 0), RED), roof(0.95, 0.3, 0.16).translate(0, 0.58, 0), paint(new THREE.BoxGeometry(0.5, 0.03, 0.04).translate(0, 0.74, 0), GOLD)),
-  glow: merge(...[-0.3, 0.3].map(x => paint(new THREE.BoxGeometry(0.06, 0.08, 0.06).translate(x, 0.42, 0.08), 0xffb080))),
-};
-const pagodaGeo = merge(paint(new THREE.BoxGeometry(0.3, 0.3, 0.3).translate(0, 0.15, 0), WALL), roof(0.52, 0.52, 0.14).translate(0, 0.3, 0),
-  paint(new THREE.BoxGeometry(0.2, 0.2, 0.2).translate(0, 0.46, 0), WALL), roof(0.36, 0.36, 0.12).translate(0, 0.62, 0), paint(new THREE.SphereGeometry(0.03, 8, 6).translate(0, 0.78, 0), GOLD),
-  ...[-0.13, 0.13].flatMap(x => [-0.13, 0.13].map(z => paint(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6).translate(x, 0.15, z), RED))));
 const seaWallGeo = merge(paint(new THREE.BoxGeometry(R, 0.45, 0.12).translate(0, 0.1, 0), 0x7a8a98), paint(new THREE.BoxGeometry(R, 0.05, 0.16).translate(0, 0.33, 0), JADE));
 const pearlGeo = { solid: paint(new THREE.CylinderGeometry(0.1, 0.13, 0.12, 10).translate(0, 0.06, 0), 0x8a9aa8), glow: paint(new THREE.SphereGeometry(0.1, 14, 10).translate(0, 0.22, 0), 0xbffcff) };
 const lanternGeo = { solid: merge(paint(new THREE.BoxGeometry(0.08, 0.04, 0.08).translate(0, 0.02, 0), 0x7a7a80), paint(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 6).translate(0, 0.1, 0), 0x7a7a80),
