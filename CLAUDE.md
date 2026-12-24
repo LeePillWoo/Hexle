@@ -6,6 +6,7 @@
 - `npm ci` → `npm run dev`(5173) · `npm run build`(타입 검사 포함)
 - `node src/core/hex.check.ts` · `node src/core/quiz.check.ts` · `node src/game/goals.check.ts`: 화면 없이 도는 검사
 - 개발 서버를 띄운 채 `npm run check`: 헤드리스 크롬으로 배치·저장·잠수·모바일을 훑고 스크린샷을 남긴다. 크롬이 다른 곳에 있으면 `CHROME` 환경 변수로 알려 준다
+- `src/main.ts` 의 카메라 이동이나 `render/camera.ts` 를 고쳤으면 개발 서버를 띄운 채 `GPU=d3d11 node scripts/dive.check.mjs`: 어디서 잠수해도 바다에 닿는지, 도중에 만져도 단추와 화면이 맞는지 본다
 - 개발 서버에서만 `window.hexle` 핸들이 있다 (상태 보기·자동 점검용)
 
 ## 배포
