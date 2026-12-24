@@ -441,7 +441,7 @@ const stall = (awning: number) => merge(
 export const fruitStallGeo = merge(stall(0xd8302a), ...[-0.1, 0, 0.1].flatMap(x => [box(0.08, 0.03, 0.1, x, 0.135, 0, 0xb08a52), ...[0, 1, 2].map(k => sph(0.016, x + (k - 1) * 0.022, 0.16, (k % 2) * 0.02 - 0.01, k === 1 ? 0x9ac040 : 0xd8302a, 5))]));
 export const marketStallGeo = [0x2f6fc0, 0x3a9a50, 0xf0a020, 0x8a50c0].map(c => merge(stall(c), ...[-0.1, 0, 0.1].map((x, i) => box(0.07, 0.03, 0.08, x, 0.135, 0, [0xf0d080, 0xc06a3a, 0x90c060][i]))));
 
-// ═════════ 화산 분화: 주기적으로 용암이 솟고, 비탈을 따라 흘러내린 뒤 식어 사라진다 ═════════
+// ═════════ 화산 분화: 주기적으로 용암이 솟고, 비탈을 따라 흘러내린 뒤 은근히 붉게 식는다 ═════════
 const lavaVS = /* glsl */`
 attribute float aT; attribute float aS;
 varying float vT; varying float vS;
@@ -450,13 +450,14 @@ const lavaFS = /* glsl */`
 uniform float grow, heat, fade, time;
 varying float vT; varying float vS;
 void main() {
-  if (vT > grow) discard;
   float edge = 1.0 - abs(vS);
   float pulse = 0.75 + 0.25 * sin(vT * 38.0 - time * 4.0);
-  float h = clamp(heat * pulse - (1.0 - edge) * 0.35, 0.0, 1.0);
-  vec3 hot = mix(vec3(0.85, 0.12, 0.01), vec3(1.0, 0.5, 0.08), edge * heat) * 1.5;
+  // 새 용암이 닿지 않은 곳과 식은 뒤에도 은근히 붉은 줄기는 남긴다 (멀리서도 화산인 줄 알게)
+  float glow = max(0.62, heat * (1.0 - fade) * smoothstep(grow, grow - 0.04, vT));
+  float h = clamp(glow * pulse - (1.0 - edge) * 0.35, 0.0, 1.0);
+  vec3 hot = mix(vec3(0.85, 0.12, 0.01), vec3(1.0, 0.5, 0.08), edge * glow) * 1.5;
   vec3 col = mix(vec3(0.07, 0.055, 0.05), hot, h);
-  float a = (1.0 - fade) * smoothstep(0.0, 0.3, edge) * smoothstep(grow, grow - 0.04, vT);
+  float a = smoothstep(0.0, 0.3, edge) * smoothstep(1.0, 0.92, vT);
   gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -520,7 +521,6 @@ export function eruption(ctx: Ctx, cx: number, cz: number, crater: number, seed:
     u.grow.value = Math.min(1, Math.max(0, (te - 1) / 7));
     u.heat.value = 1 - Math.min(1, Math.max(0, (te - 11) / 9));
     u.fade.value = te < 1 ? 1 : Math.min(1, Math.max(0, (te - 22) / 8));
-    streams.visible = te < 30.5;
     const erupting = te < 6;
     light.intensity = erupting ? 6 + Math.sin(t * 20) * 1.5 : 2.5;
     for (const p of sparks) {

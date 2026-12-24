@@ -1,6 +1,7 @@
 // 저장: 같은 브라우저에서 계속 이어지도록 localStorage 에 둔다 (서버 없음 → 기기·브라우저 간 연동은 안 됨)
 import { TILE_INFO, type Cell } from '../tiles/kinds';
 import { ITEM_INFO, type ItemKind } from '../items/kinds';
+import type { ProgressSave } from './progress';
 
 const KEY = 'hexle.save.v1';
 export type Save = {
@@ -8,6 +9,7 @@ export type Save = {
   cells: Cell[];
   items: { kind: ItemKind; x: number; z: number }[];
   inv: Record<string, Record<string, number>>;   // 인벤토리 id → 종류별 개수
+  progress?: ProgressSave;                       // 도감·선물 (예전 저장본엔 없다)
 };
 
 export function loadSave(): Save | null {

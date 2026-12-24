@@ -6,6 +6,7 @@ import { adjacent, centroid, clusters, fromWorld, hexLen, hexSdf, key, mostConne
 import { fbm, ridged, segDist, ss, type Pt } from '../core/noise';
 import { cellsOf, isSeaKind, type Cell, type Kind, type SeaKind } from '../tiles/kinds';
 
+const BLOCK = 24;                       // 다시 계산하고 삼각형을 잇는 단위 (격자 칸)
 export const HALF = 48;                 // 지형 범위 [-HALF, HALF]²
 export const LAKE_Y = 0.3;
 // 격자 정점 수 = 텍스처 크기. 터치 기기는 조금 성기게 (간격 0.2 / 0.27)
@@ -154,10 +155,11 @@ function sample(x: number, z: number) {
 const fieldData = new Uint8Array(N * N * 4), field2Data = new Uint8Array(N * N * 4), field3Data = new Uint8Array(N * N * 4);
 const fieldTex = new THREE.DataTexture(fieldData, N, N), field2Tex = new THREE.DataTexture(field2Data, N, N), field3Tex = new THREE.DataTexture(field3Data, N, N);
 for (const t of [fieldTex, field2Tex, field3Tex]) t.magFilter = t.minFilter = THREE.LinearFilter;
-export const shared = { time: { value: 0 }, field: { value: fieldTex }, field2: { value: field2Tex }, field3: { value: field3Tex } };
+export const shared = { time: { value: 0 }, day: { value: 1 }, field: { value: fieldTex }, field2: { value: field2Tex }, field3: { value: field3Tex } };
 
 // time 은 재질마다 선언 여부가 달라서 여기 넣지 않는다
 export const FIELD_GLSL = /* glsl */`
+uniform float day;   // 낮 1 → 밤 0.3: 스스로 빛나는 물빛을 어둡게
 uniform sampler2D field;
 uniform sampler2D field2;
 uniform sampler2D field3;
@@ -209,12 +211,15 @@ vec3 absorb(vec3 c, float y, float lake) {
   return c * T + mix(vec3(0.0, 0.17, 0.3), vec3(0.0, 0.4, 0.26), lake) * (1.0 - T.g);
 }
 vec3 underwaterLight(vec2 xz, float y, float t) {
-  return caustics(xz, t) * smoothstep(0.0, -0.08, y) * exp(y * 0.35) * vec3(0.85, 1.0, 0.95);
+  if (y >= 0.0 || y < -3.2) return vec3(0.0);   // 땅 위와 깊은 바닥은 그물무늬를 계산하지 않는다 (화면 대부분이 여기다)
+  return caustics(xz, t) * smoothstep(0.0, -0.08, y) * exp(y * 0.35) * smoothstep(-3.2, -2.2, y) * vec3(0.85, 1.0, 0.95) * day;
 }
 `;
 
 // ── 지형 메시 ──
-const geo = new THREE.PlaneGeometry(2 * HALF, 2 * HALF, N - 1, N - 1).rotateX(-Math.PI / 2);
+// 정점은 격자 하나를 같이 쓰고, 5×5 조각으로 나눠 화면 밖 조각은 그리지 않는다. 조각 안에서도 평평한 깊은 바다 블록은 성기게 잇는다
+const position = new THREE.BufferAttribute(new Float32Array(N * N * 3), 3), normal = new THREE.BufferAttribute(new Float32Array(N * N * 3), 3);
+for (let k = 0; k < N * N; k++) { position.setXYZ(k, -HALF + (k % N) * STEP, H_MIN, -HALF + Math.floor(k / N) * STEP); normal.setXYZ(k, 0, 1, 0); }
 const mat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
 mat.onBeforeCompile = s => {
   Object.assign(s.uniforms, shared);
@@ -234,48 +239,53 @@ mat.onBeforeCompile = s => {
     '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;\nvN = normalize(mat3(modelMatrix) * normal);');
   s.fragmentShader = head + bump + s.fragmentShader
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      // 바위: 비탈을 따라 흘러내린 결 + 잔 굴곡
-      float hb = fbm(vec2(vW.x + vW.z, vW.y * 2.0) * vec2(2.2, 3.0)) * 0.08 + fbm(vW.xz * 4.0 + vW.y * 2.0) * 0.03;
+      // 바위: 비탈을 따라 흘러내린 결 + 잔 굴곡 (바위가 아닌 곳은 건너뛴다)
+      float hb = 0.0;
+      if (rockMask > 0.01) hb = fbm(vec2(vW.x + vW.z, vW.y * 2.0) * vec2(2.2, 3.0)) * 0.08 + fbm(vW.xz * 4.0 + vW.y * 2.0) * 0.03;
       normal = bumpN(normal, -vViewPosition, hb * rockMask);`)
     .replace('#include <color_fragment>', `
       vec4 fld = fieldAt(vW.xz), f2 = field2At(vW.xz), f3 = field3At(vW.xz);
       float lvl = waterLevel(vW.xz);
-      vec3 grass = mix(vec3(0.14, 0.34, 0.04), vec3(0.24, 0.45, 0.06), smoothstep(0.3, 0.7, fbm(vW.xz * 0.35)));
-      vec3 cliff = mix(vec3(0.2, 0.12, 0.065), vec3(0.26, 0.16, 0.085),
+      // 무늬는 실제로 보이는 재료만 계산한다: 바닥 종류마다 fbm 을 다 부르면 내장 그래픽에서 프레임 대부분을 쓴다
+      float dry = step(lvl - 0.15, vW.y);
+      vec3 grass = vec3(0.19, 0.39, 0.05);
+      if (dry > 0.5) grass = mix(vec3(0.14, 0.34, 0.04), vec3(0.24, 0.45, 0.06), smoothstep(0.3, 0.7, fbm(vW.xz * 0.35)));
+      float steep = smoothstep(0.8, 0.55, vN.y) * smoothstep(lvl - 0.15, lvl + 0.05, vW.y);
+      float high = vW.y > 0.75 ? smoothstep(1.1, 1.4, vW.y + fbm(vW.xz * 2.0) * 0.3) : 0.0;
+      vec3 cliff = vec3(0.23, 0.14, 0.075), stone = vec3(0.155, 0.14, 0.125);
+      if (steep > 0.0) cliff = mix(vec3(0.2, 0.12, 0.065), vec3(0.26, 0.16, 0.085),
                        smoothstep(-0.4, 0.4, sin(vW.y * 16.0 + fbm(vW.xz * 0.6) * 4.0)));   // 은은한 지층 띠
       cliff *= mix(0.65, 1.0, smoothstep(lvl, lvl + 0.35, vW.y));
-      vec3 stone = mix(vec3(0.11, 0.1, 0.09), vec3(0.2, 0.18, 0.16), fbm(vW.xz * 2.5 + vW.y));
+      if (steep + high > 0.0) stone = mix(vec3(0.11, 0.1, 0.09), vec3(0.2, 0.18, 0.16), fbm(vW.xz * 2.5 + vW.y));
       vec3 sand = mix(vec3(0.4, 0.31, 0.18), vec3(0.6, 0.48, 0.29), smoothstep(lvl - 0.02, lvl + 0.06, vW.y));  // 젖은 모래 → 마른 모래
       sand = mix(sand, vec3(0.62, 0.6, 0.5), fld.b * smoothstep(lvl - 0.02, lvl - 0.15, vW.y));  // 호수 바닥은 밝은 석회 모래 → 에메랄드빛
       // 모래 띠: 바다는 수면 위 0.34~0.42 까지, 호수는 물가에 얇게만
       vec3 c = mix(sand, grass, smoothstep(lvl + mix(0.34, 0.02, fld.b), lvl + mix(0.42, 0.06, fld.b), vW.y));
-      c = mix(c, mix(vec3(0.3, 0.19, 0.1), vec3(0.4, 0.27, 0.14), fbm(vW.xz * 6.0)), fld.a);   // 밭 흙·마을 길
+      if (fld.a > 0.0) c = mix(c, mix(vec3(0.3, 0.19, 0.1), vec3(0.4, 0.27, 0.14), fbm(vW.xz * 6.0)), fld.a);   // 밭 흙·마을 길
       // 모래사장: 높이와 상관없이 묶음 전체를 모래로 (물가는 젖은 모래)
-      vec3 beachSand = mix(vec3(0.38, 0.28, 0.15), vec3(0.62, 0.48, 0.28), smoothstep(lvl - 0.02, lvl + 0.08, vW.y)) * (0.93 + 0.14 * fbm(vW.xz * 5.0));
-      c = mix(c, beachSand, f3.r);
+      if (f3.r > 0.0) { vec3 beachSand = mix(vec3(0.38, 0.28, 0.15), vec3(0.62, 0.48, 0.28), smoothstep(lvl - 0.02, lvl + 0.08, vW.y)) * (0.93 + 0.14 * fbm(vW.xz * 5.0));
+      c = mix(c, beachSand, f3.r); }
       // 사막: 따뜻한 모래 + 바람 물결무늬
-      vec3 dSand = mix(vec3(0.52, 0.32, 0.14), vec3(0.66, 0.44, 0.2), fbm(vW.xz * 0.7));
+      if (f3.g > 0.0) { vec3 dSand = mix(vec3(0.52, 0.32, 0.14), vec3(0.66, 0.44, 0.2), fbm(vW.xz * 0.7));
       dSand *= 0.92 + 0.08 * sin(dot(vW.xz, vec2(0.8, 0.6)) * 26.0 + fbm(vW.xz * 2.0) * 9.0);
-      c = mix(c, dSand, f3.g);
-      float high = smoothstep(1.1, 1.4, vW.y + fbm(vW.xz * 2.0) * 0.3);
+      c = mix(c, dSand, f3.g); }
       c = mix(c, stone, high);                                                           // 높은 곳은 바위 (낮은 산자락은 풀)
-      float steep = smoothstep(0.8, 0.55, vN.y) * smoothstep(lvl - 0.15, lvl + 0.05, vW.y);
       c = mix(c, mix(cliff, stone, smoothstep(0.65, 0.85, vW.y)), steep);              // 해안 절벽은 흙 지층, 산비탈은 바위
       rockMask = max(steep, high);
       // 만년설: 높을수록, 평평할수록. 노이즈로 능선을 따라 흘러내린 자국
-      float snow = smoothstep(2.35, 2.6, vW.y + (fbm(vW.xz * 3.0) - 0.5) * 0.7 + vN.y * 0.4);
+      float snow = vW.y > 1.4 ? smoothstep(2.35, 2.6, vW.y + (fbm(vW.xz * 3.0) - 0.5) * 0.7 + vN.y * 0.4) : 0.0;
       snow = max(snow, f2.a * smoothstep(lvl + 0.2, lvl + 0.38, vW.y));                // 설원 타일
       snow = max(snow, f3.b * smoothstep(lvl - 0.01, lvl + 0.03, vW.y));               // 빙판 호숫가
       c = mix(c, vec3(0.86, 0.89, 0.94), snow);
       rockMask *= 1.0 - snow * 0.7;
       // 바닥 종류: 산호초 모래(밝은 분홍빛 + 산호 얼룩) / 돌바닥(용궁·유적·성) / 검은 현무암(해구·화산)
-      vec3 reefSand = vec3(0.8, 0.72, 0.66) * (0.85 + 0.3 * fbm(vW.xz * 5.0));
+      if (f2.r > 0.0) { vec3 reefSand = vec3(0.8, 0.72, 0.66) * (0.85 + 0.3 * fbm(vW.xz * 5.0));
       reefSand = mix(reefSand, mix(vec3(0.95, 0.35, 0.45), vec3(0.98, 0.65, 0.25), fbm(vW.xz * 9.0)), smoothstep(0.6, 0.68, fbm(vW.xz * 7.0 + 3.0)) * 0.7);
-      c = mix(c, reefSand, f2.r);
-      vec2 gc = abs(fract(vW.xz * 2.5) - 0.5);
+      c = mix(c, reefSand, f2.r); }
+      if (f2.g > 0.0) { vec2 gc = abs(fract(vW.xz * 2.5) - 0.5);
       vec3 paved = mix(vec3(0.46, 0.48, 0.52), vec3(0.3, 0.32, 0.36), smoothstep(0.4, 0.47, max(gc.x, gc.y))) * (0.9 + 0.2 * fbm(vW.xz * 6.0));
-      c = mix(c, paved, f2.g);
-      c = mix(c, vec3(0.07, 0.065, 0.07) * (0.7 + 0.6 * fbm(vW.xz * 4.0)), f2.b);
+      c = mix(c, paved, f2.g); }
+      if (f2.b > 0.0) c = mix(c, vec3(0.07, 0.065, 0.07) * (0.7 + 0.6 * fbm(vW.xz * 4.0)), f2.b);
       rockMask = max(rockMask, f2.b * 0.6);
       diffuseColor.rgb = absorb(c, vW.y - lvl, fld.b);`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -285,8 +295,37 @@ mat.onBeforeCompile = s => {
       float spark = step(0.975, cellId) * f2.b * smoothstep(-1.5, -2.5, vW.y);
       totalEmissiveRadiance += vec3(0.2, 0.7, 1.0) * spark * (0.6 + 0.4 * sin(time * 2.0 + cellId * 40.0));`);
 };
-export const terrain = new THREE.Mesh(geo, mat);
-terrain.receiveShadow = true;   // 그림자는 받기만: 수십만 삼각형을 그림자 맵에 또 그리면 태블릿이 버벅인다
+export const terrain = new THREE.Group();
+const CHUNKS = 5, CHUNK = (N - 1) / CHUNKS;
+const chunks = Array.from({ length: CHUNKS * CHUNKS }, (_, i) => {
+  const g = new THREE.BufferGeometry(), ci = i % CHUNKS, cj = Math.floor(i / CHUNKS), w = CHUNK * STEP;
+  g.setAttribute('position', position); g.setAttribute('normal', normal);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(-HALF + (ci + 0.5) * w, 0, -HALF + (cj + 0.5) * w), Math.hypot(w * 0.71, 5));
+  const m = new THREE.Mesh(g, mat);
+  m.receiveShadow = true;
+  terrain.add(m);
+  return { g, i0: ci * CHUNK, j0: cj * CHUNK };
+});
+// 조각의 삼각형 잇기: 블록(24칸)마다 얕거나 굴곡진 곳은 촘촘히, 깊은 바닥은 성기게, 완전히 평평하면 두 장으로
+function reindex(c: (typeof chunks)[number]) {
+  const idx: number[] = [];
+  for (let bj = c.j0; bj < c.j0 + CHUNK; bj += BLOCK) for (let bi = c.i0; bi < c.i0 + CHUNK; bi += BLOCK) {
+    let lo = Infinity, hi = -Infinity;
+    for (let j = bj; j <= bj + BLOCK; j++) for (let i = bi; i <= bi + BLOCK; i++) { const h = heights[j * N + i]; if (h < lo) lo = h; if (h > hi) hi = h; }
+    const st = hi - lo < 0.015 ? BLOCK : hi < -2.4 ? 4 : 1;
+    for (let j = bj; j < bj + BLOCK; j += st) for (let i = bi; i < bi + BLOCK; i += st) {
+      const a = j * N + i, b = a + st, d = a + st * N, e = d + st;
+      const edge = [j === bj, i === bi + BLOCK - st, j === bj + BLOCK - st, i === bi];
+      if (st !== 4 || !edge.includes(true)) { idx.push(a, d, b, b, d, e); continue; }
+      // 성긴 블록의 가장자리는 이웃의 촘촘한 정점을 모두 밟아 틈이 벌어지지 않게 가운데서 부챗살로 잇는다
+      const mid = (j + 2) * N + i + 2, ring: number[] = [], side = (from: number, step: number, fine: boolean) => { for (let k = 0; k < 4; k += fine ? 1 : 4) ring.push(from + step * k); };
+      side(a, 1, edge[0]); side(b, N, edge[1]); side(e, -1, edge[2]); side(d, -N, edge[3]);
+      ring.forEach((v, k) => idx.push(mid, ring[(k + 1) % ring.length], v));
+    }
+  }
+  c.g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+}
+// 지형은 그림자를 받기만 한다: 그림자 맵에 또 그리면 태블릿이 버벅인다
 
 // ── 빠른 조회: 마지막으로 계산한 격자에서 쌍선형 보간 ──
 const heights = new Float32Array(N * N).fill(H_MIN);
@@ -353,7 +392,7 @@ function findLakes(cells: Hex[]): Hex[] {
 // 한 점의 높이는 반경 약 10 안의 칸에만 영향을 받는다(해안 단면 8, 산 질량 3.5 …). 그래서
 //  1) 이전 상태와 비교해 바뀐 칸(+ 중심이 움직이는 화산·마을 묶음 전체, 종류가 바뀐 호수)을 모으고
 //  2) 그 주변 사각형만, 24×24 점 블록마다 반경 안의 칸만 추려서 계산한다.
-const MARGIN = 10.5, BLOCK = 24;
+const MARGIN = 10.5;
 type Full = {
   notSea: Pt[]; seaRing: Pt[]; lakes: Pt[]; lakeRing: Pt[]; rocks: typeof rocks; mtnCells: Pt[]; mtnRing: Pt[]; volcanoes: typeof volcanoes;
   beachR: Region; desertR: Region; snows: Pt[]; castles: Pt[]; seaCells: typeof seaCells; farmRing: Pt[]; roads: typeof roads; plazas: Pt[]; lakePts: typeof lakePts;
@@ -371,9 +410,6 @@ function focus(f: Full, x0: number, z0: number, x1: number, z1: number) {
   snows = near(f.snows); castles = near(f.castles); seaCells = near(f.seaCells); farmRing = near(f.farmRing);
   roads = f.roads.filter(([a, b]) => inBox(a) || inBox(b)); plazas = near(f.plazas); lakePts = near(f.lakePts);
 }
-// 그리드 점 → 정점 번호 대응 (한 번만)
-const pos = geo.attributes.position, vertK = new Int32Array(pos.count);
-for (let v = 0; v < pos.count; v++) vertK[v] = Math.round((pos.getZ(v) + HALF) / STEP) * N + Math.round((pos.getX(v) + HALF) / STEP);
 
 export function setLand(cells: Cell[], extraRocks: typeof rocks = []) {
   const landCells = cells.filter(c => !isSeaKind(c.kind)), hexes = landCells.map(c => c.hex), lakeHexes = findLakes(hexes);
@@ -455,9 +491,13 @@ export function setLand(cells: Cell[], extraRocks: typeof rocks = []) {
   // 장식 배치(farmInside·roadDist 등)는 섬 전체 기준으로 쓴다
   focus(f, -HALF, -HALF, HALF, HALF);
   fieldTex.needsUpdate = field2Tex.needsUpdate = field3Tex.needsUpdate = true;
-  for (let v = 0; v < pos.count; v++) pos.setY(v, heights[vertK[v]]);
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
+  // 바뀐 범위만 높이·노멀(이웃 높이 차)·삼각형을 고친다
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) position.array[(j * N + i) * 3 + 1] = heights[j * N + i];
+  for (let j = Math.max(1, j0 - 1); j <= Math.min(N - 2, j1 + 1); j++) for (let i = Math.max(1, i0 - 1); i <= Math.min(N - 2, i1 + 1); i++) {
+    const k = j * N + i, nx = heights[k - 1] - heights[k + 1], nz = heights[k - N] - heights[k + N], l = 1 / Math.hypot(nx, 2 * STEP, nz);
+    normal.array[k * 3] = nx * l; normal.array[k * 3 + 1] = 2 * STEP * l; normal.array[k * 3 + 2] = nz * l;
+  }
+  position.needsUpdate = normal.needsUpdate = true;
+  for (const c of chunks) if (c.i0 <= i1 && c.i0 + CHUNK >= i0 && c.j0 <= j1 && c.j0 + CHUNK >= j0) reindex(c);
   return lakeHexes;
 }

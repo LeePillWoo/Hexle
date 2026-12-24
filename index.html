@@ -10,6 +10,8 @@
     .panel { position: fixed; background: #f3e6c4ee; border: 2px solid #a8865a; border-radius: 10px; padding: 12px 14px; box-shadow: 0 4px 14px #0005; }
     .title { font-weight: 700; font-size: 13px; letter-spacing: .05em; color: #7a5a32; }
     button { font: inherit; cursor: pointer; border: 1px solid #a8865a; border-radius: 6px; background: #e4cf9f; padding: 4px 12px; color: inherit; -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #2f6fa0; outline-offset: 1px; }
+    button:disabled { opacity: .5; cursor: default; }
     /* 상단 바 */
     #bar { top: 10px; left: 10px; display: flex; gap: 6px; align-items: center; padding: 8px 10px; flex-wrap: wrap; max-width: calc(100vw - 20px); }
     #bar button.on { background: #fff6dc; font-weight: 700; outline: 2px solid #e8a33a; }
@@ -23,6 +25,8 @@
     .inv .mtab i { font-style: normal; font-size: 11px; color: #8a6a42; font-weight: 400; }
     .inv .mtab.on { background: #fff6dc; border-color: #a8865a; outline: 2px solid #e8a33a; }
     .inv .fold { font-size: 12px; padding: 1px 8px; }
+    .inv .cancel { display: none; padding: 1px 10px; white-space: nowrap; }
+    .inv .mtab { white-space: nowrap; }
     .inv.collapsed .add, .inv.collapsed .tabs, .inv.collapsed .cards { display: none; }
     .inv .row { display: flex; gap: 6px; margin: 2px 0 8px; }
     .inv .synth { flex: 1; font-weight: 700; }
@@ -39,13 +43,32 @@
     #quiz .q { font-size: 28px; font-weight: 800; margin: 4px 0 8px; white-space: nowrap; }
     #quiz form { display: flex; gap: 6px; }
     #quiz input { width: 0; flex: 1; font-size: 20px; padding: 4px 8px; border: 1px solid #a8865a; border-radius: 6px; background: #fffaf0; }
-    #quiz .qmsg { min-height: 18px; margin-top: 6px; font-size: 13px; font-weight: 600; }
+    #quiz .foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    #quiz .qmsg { flex: 1; min-height: 18px; font-size: 13px; font-weight: 600; }
+    #quiz .pad { display: none; }
+    #quiz.touch .pad { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 6px; }
+    #quiz .pad button { padding: 0; height: 40px; font-size: 17px; font-weight: 700; }
+    #quiz .pad button:last-child { font-size: 13px; }
+    #quiz.touch form button { display: none; }
+    #quiz .skip { font-size: 12px; padding: 2px 8px; white-space: nowrap; }
+    /* 다음 목표 */
+    #aim.panel { top: 10px; right: 10px; width: 220px; padding: 8px; }
+    #aim .goal { display: grid; width: 100%; padding: 6px 8px; gap: 2px; text-align: left; background: #fbf3dc; }
+    #aim .gname { font-size: 13px; font-weight: 700; }
+    #aim .ghint { font-size: 12px; }
+    #aim .gift { width: 100%; margin-top: 8px; font-weight: 700; background: #fff6dc; outline: 2px solid #e8a33a; }
+    progress { appearance: none; width: 100%; height: 6px; margin-top: 2px; border: 0; border-radius: 3px; overflow: hidden; background: #e4cf9f; }
+    progress::-webkit-progress-bar { background: #e4cf9f; }
+    progress::-webkit-progress-value { background: #e8a33a; }
+    progress::-moz-progress-bar { background: #e8a33a; }
     .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
     .tab { flex: 1; padding: 3px 0; font-size: 12px; background: #eadcb4; border-color: #c4a87a; }
     .tab i { font-style: normal; font-size: 11px; color: #8a6a42; }
     .tab.on { background: #fff6dc; border-color: #a8865a; font-weight: 700; }
     /* 5열 × 4줄 고정 높이: 카드가 늘어도 패널이 커지지 않고, 넘치면 스크롤 */
     .cards { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 72px; gap: 6px; height: calc(72px * 4 + 6px * 3); overflow-y: auto; }
+    .cards, .atlas { scrollbar-width: thin; scrollbar-color: #c4a87a transparent; }
+    #seaInv .cards { scrollbar-color: #8ab0c4 transparent; }
     .slot { border: 1px dashed #c9b083; border-radius: 6px; background: #f7edd4; }
     .card { position: relative; width: 100%; height: 72px; font-size: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: #fbf3dc; padding: 2px; }
     .card em { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: 11px; font-weight: 700; color: #fff; background: #a8865a; border-radius: 8px; padding: 0 5px; }
@@ -58,7 +81,9 @@
     #seaInv .tab.on, #seaInv .mtab.on { background: #eaf6fb; }
     #seaInv .slot { background: #dcecf3; border-color: #9cc0d2; }
     /* 메시지·확인 창 */
-    #msg { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 700; text-shadow: 0 0 6px #fff, 0 0 2px #fff; white-space: nowrap; pointer-events: none; }
+    body.tidy .inv, body.tidy #quiz, body.tidy #aim { display: none !important; }
+    #msg:empty { display: none; }
+    #msg { z-index: 5; padding: 5px 12px; border-radius: 8px; background: #f3e6c4e0; position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 700; white-space: nowrap; pointer-events: none; }
     #modal { position: fixed; inset: 0; background: #0006; display: flex; align-items: center; justify-content: center; z-index: 10; }
     #modal[hidden] { display: none; }
     #modal .box { position: static; max-width: 320px; text-align: center; }
@@ -66,25 +91,58 @@
     #modal .btns { display: flex; gap: 8px; justify-content: center; }
     #modal .btns button { min-width: 90px; }
     #modal .yes { background: #e8a33a; font-weight: 700; }
+    #modal.sheeting .box:not(.sheet), #modal:not(.sheeting) .sheet { display: none; }
+    #modal .sheet { width: min(360px, calc(100vw - 48px)); max-width: none; box-sizing: border-box; }
+    #modal .sheet .title { font-size: 15px; margin-bottom: 10px; }
+    #modal .content { margin-bottom: 12px; }
+    .gifts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .gifts .card { height: 96px; font-size: 13px; }
+    .gifts .card b { font-size: 32px; }
+    .gifts .card small { display: block; font-size: 11px; }
+    .atlas { list-style: none; margin: 0; padding: 0; max-height: min(56vh, 460px); overflow-y: auto; text-align: left; }
+    .atlas li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-top: 1px solid #d9c391; }
+    .atlas li:first-child { border-top: 0; }
+    .atlas b { width: 28px; font-size: 22px; text-align: center; filter: grayscale(1); opacity: .55; }
+    .atlas .found b { filter: none; opacity: 1; }
+    .atlas span { flex: 1; display: grid; }
+    .atlas small { font-size: 12px; }
+    .atlas em { font-style: normal; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .atlas .found em { color: #2f7a2f; font-weight: 700; }
+    .card.power { background: #ece6f7; }
+    @media (max-height: 800px) and (min-width: 761px) { .cards { height: calc(72px * 3 + 6px * 2); } .spare:nth-child(n + 16) { display: none; } }
+    @media (max-height: 610px) and (min-width: 761px) { .cards { height: calc(72px * 2 + 6px); } .spare:nth-child(n + 11) { display: none; } }
+    /* 단추 이름은 되도록 남긴다: 먼저 목표 칸을 바 아래로 내리고, 그다음 단축키, 마지막에 이름을 줄인다 */
+    @media (min-width: 761px) and (max-width: 1340px) { #aim.panel { top: 62px; } }
+    @media (max-width: 1110px) { #bar .key { display: none; } }
+    @media (max-width: 940px) { #bar .label { display: none; } }
     /* 좁은 화면: 바는 아이콘만, 인벤토리는 아래쪽 한 장(타일↔아이템 전환), 카드 2줄 */
     @media (max-width: 760px) {
       html, body { font-size: 13px; }
       #bar { left: 8px; right: 8px; top: 8px; padding: 6px; gap: 4px; justify-content: center; max-width: none; }
-      #bar button { padding: 6px 9px; font-size: 16px; }
+      #bar button { padding: 6px 7px; font-size: 16px; }
+      body.holding #quiz, body.holding .inv .tabs, body.holding .inv .cards, body.holding .inv .row { display: none; }
+      body.holding .inv .cancel { display: block; }
+      body.holding .inv .mtab i { display: none; }
       #bar .label { display: none; }
-      #bar .sep { margin: 0 2px; }
+      #bar .sep { display: none; }
       .inv { left: 8px; right: 8px; bottom: 8px; width: auto; padding: 8px 10px; }
       .inv .row { margin: 0 0 6px; }
-      #quiz { top: 54px; left: 8px; right: 8px; width: auto; padding: 6px 10px; }
+      #quiz { top: 66px; left: 8px; right: 8px; width: auto; padding: 6px 10px; }
+      #aim { display: flex; gap: 6px; margin-top: 6px; }
+      #aim .goal { grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; padding: 4px 8px; }
+      #aim progress { grid-column: 1 / -1; }
+      #aim .ghint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #aim .gift { width: auto; margin: 0; white-space: nowrap; }
       #quiz .modes { margin: 6px 0 2px; }
       #quiz .q { font-size: 22px; margin: 2px 0 6px; }
       #quiz input { font-size: 18px; }
       .tabs { margin-bottom: 5px; }
       .cards { grid-auto-rows: 58px; height: calc(58px * 2 + 6px); }
+      .spare:nth-child(n + 11) { display: none; }
       .card { height: 58px; font-size: 11px; gap: 0; }
       .card b { font-size: 20px; }
       .card small { display: none; }
-      #msg { bottom: auto; top: 250px; font-size: 13px; max-width: 90vw; white-space: normal; text-align: center; }
+      #msg { bottom: auto; top: 56px; font-size: 13px; width: max-content; max-width: 90vw; white-space: normal; text-align: center; }
     }
   </style>
 </head>
